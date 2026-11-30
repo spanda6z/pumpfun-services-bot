@@ -208,35 +208,49 @@ async def scan_token(ca: str) -> dict:
 
 # -------------------- User Handlers --------------------
 
+WELCOME_TEXT = """🚀 <b>Welcome to Pumpfun Boost</b>
+
+The professional way to get real visibility for your token on <b>Pump.fun</b>.
+
+We help you appear on the most important boards so more traders see and buy your coin.
+
+<b>Our Services:</b>
+
+📢 <b>Callouts</b>
+Push your token into the Callouts feed so thousands of users notice it instantly.
+
+📈 <b>Trending</b>
+Get ranked on the official Trending board (Top 3 / Top 6 / Top 12) for maximum exposure.
+
+🔥 <b>Movers</b>
+Appear on the Movers list and catch short-term momentum traders.
+
+✅ Fast delivery
+✅ Real results
+✅ Secure payment verification
+
+Select a service below to get started:"""
+
+
 @dp.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
-    text = (
-        "🚀 <b>Welcome to Pumpfun Boost</b>\n\n"
-        "Boost your token on Pump.fun with real visibility.\n\n"
-        "📢 Callouts  •  📈 Trending  •  🔥 Movers\n\n"
-        "Select a service below:"
-    )
-    await message.answer(text, reply_markup=main_menu_kb(), parse_mode="HTML")
+    await message.answer(WELCOME_TEXT, reply_markup=main_menu_kb(), parse_mode="HTML")
 
 
 @dp.callback_query(F.data == "back_main")
 async def back_to_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    text = (
-        "🚀 <b>Welcome to Pumpfun Boost</b>\n\n"
-        "Boost your token on Pump.fun with real visibility.\n\n"
-        "📢 Callouts  •  📈 Trending  •  🔥 Movers\n\n"
-        "Select a service below:"
-    )
-    await callback.message.edit_text(text, reply_markup=main_menu_kb(), parse_mode="HTML")
+    await callback.message.edit_text(WELCOME_TEXT, reply_markup=main_menu_kb(), parse_mode="HTML")
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_callouts")
 async def show_callouts(callback: CallbackQuery):
     await callback.message.edit_text(
-        "📢 <b>Pump.fun Callouts</b>\n\nChoose how many callouts you want:",
+        "📢 <b>Pump.fun Callouts</b>\n\n"
+        "We will push your token into the Callouts section so more users discover it.\n\n"
+        "Choose how many callouts you want:",
         reply_markup=callouts_kb(), parse_mode="HTML"
     )
     await callback.answer()
@@ -245,7 +259,10 @@ async def show_callouts(callback: CallbackQuery):
 @dp.callback_query(F.data == "menu_trending")
 async def show_trending(callback: CallbackQuery):
     await callback.message.edit_text(
-        "📈 <b>Pump.fun Trending</b>\n\nHigher position + longer time = more exposure.",
+        "📈 <b>Pump.fun Trending</b>\n\n"
+        "Get your token ranked on the official Trending board.\n"
+        "Higher position + longer duration = much more exposure.\n\n"
+        "Select your package:",
         reply_markup=trending_kb(), parse_mode="HTML"
     )
     await callback.answer()
@@ -254,7 +271,9 @@ async def show_trending(callback: CallbackQuery):
 @dp.callback_query(F.data == "menu_movers")
 async def show_movers(callback: CallbackQuery):
     await callback.message.edit_text(
-        "🔥 <b>Pump.fun Movers</b>\n\nPrice: <b>3 SOL</b>",
+        "🔥 <b>Pump.fun Movers</b>\n\n"
+        "Get listed on the Movers board and attract short-term traders looking for momentum.\n\n"
+        "Price: <b>3 SOL</b>",
         reply_markup=movers_kb(), parse_mode="HTML"
     )
     await callback.answer()
@@ -421,7 +440,6 @@ async def continue_to_payment(callback: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     user = callback.from_user
 
-    # Save order to database
     await create_order({
         "order_id": data["order_id"],
         "user_id": user.id,
