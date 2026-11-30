@@ -705,41 +705,23 @@ async def cmd_order(message: Message):
 notification_stats = {"sent": 0, "failed": 0}
 
 
-async def notify_all_users(text: str, photo_url: str = None):
-    """Attempt delivery to every user recorded after they started the bot.
-
-    If Telegram cannot fetch/send the token logo, retry that recipient with a
-    text-only message so a bad image URL cannot suppress the announcement.
-    """
+async def notify_all_users(text: str, photo_url: str):
+    """Send logo-bearing announcements only; never downgrade to text-only."""
+    if not photo_url:
+        raise ValueError("A token logo is required before broadcasting.")
     users = await get_bot_users()
     sent = 0
     failed = 0
     for user in users:
         user_id = user["user_id"]
         try:
-            if photo_url:
-                try:
-                    await bot.send_photo(
-                        user_id, photo=photo_url, caption=text, parse_mode="HTML"
-                    )
-                except Exception as photo_error:
-                    logger.warning(
-                        "Photo delivery failed for user %s; retrying text-only: %s",
-                        user_id, photo_error
-                    )
-                    await bot.send_message(
-                        user_id, text, parse_mode="HTML",
-                        disable_web_page_preview=True
-                    )
-            else:
-                await bot.send_message(
-                    user_id, text, parse_mode="HTML",
-                    disable_web_page_preview=True
-                )
+            await bot.send_photo(
+                user_id, photo=photo_url, caption=text, parse_mode="HTML"
+            )
             sent += 1
         except Exception as e:
             failed += 1
-            logger.warning("Could not deliver announcement to user %s: %s", user_id, e)
+            logger.warning("Logo announcement failed for user %s: %s", user_id, e)
 
     notification_stats["sent"] += sent
     notification_stats["failed"] += failed
@@ -821,6 +803,13 @@ async def cmd_trendingpost(message: Message, state: FSMContext):
     )
 
     image_url = token.get("image_url")
+    if not image_url:
+        await status.edit_text(
+            "❌ This token has no logo image available from DexScreener. "
+            "A logo is mandatory for trending announcements, so nothing was prepared or sent."
+        )
+        return
+
     await state.update_data(
         pending_trending_post=post,
         pending_trending_ca=ca,
@@ -832,19 +821,23 @@ async def cmd_trendingpost(message: Message, state: FSMContext):
         "Nothing will be sent to users until you approve it.\\n\\n"
         + post
     )
-    if image_url:
+    try:
         await message.answer_photo(
             photo=image_url,
             caption=review_text,
             reply_markup=trending_post_review_kb(),
             parse_mode="HTML"
         )
-    else:
+    except Exception as e:
+        await state.update_data(
+            pending_trending_post=None,
+            pending_trending_ca=None,
+            pending_trending_image=None
+        )
+        logger.warning("Could not display mandatory token logo for %s: %s", ca, e)
         await message.answer(
-            review_text,
-            reply_markup=trending_post_review_kb(),
-            parse_mode="HTML",
-            disable_web_page_preview=True
+            "❌ The token logo could not be loaded by Telegram. "
+            "The announcement was not created. Please fix the token image and try again."
         )
 
 
@@ -861,8 +854,11 @@ async def publish_trendingpost(callback: CallbackQuery, state: FSMContext):
     if not post or not ca:
         await callback.answer("This preview has expired. Generate it again.", show_alert=True)
         return
+    if not image_url:
+        await callback.answer("A token logo is mandatory. Generate a preview with a valid logo.", show_alert=True)
+        return
 
-    await callback.answer("Publishing announcement...")
+    await callback.answer("Publishing logo announcement...")
     sent = await notify_all_users(post, photo_url=image_url)
     await state.update_data(
         pending_trending_post=None,
