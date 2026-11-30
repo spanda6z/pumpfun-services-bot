@@ -705,21 +705,47 @@ notification_stats = {"sent": 0, "failed": 0}
 
 
 async def notify_all_users(text: str, photo_url: str = None):
+    """Attempt delivery to every user recorded after they started the bot.
+
+    If Telegram cannot fetch/send the token logo, retry that recipient with a
+    text-only message so a bad image URL cannot suppress the announcement.
+    """
     users = await get_bot_users()
     sent = 0
     failed = 0
     for user in users:
+        user_id = user["user_id"]
         try:
             if photo_url:
-                await bot.send_photo(user["user_id"], photo=photo_url, caption=text, parse_mode="HTML")
+                try:
+                    await bot.send_photo(
+                        user_id, photo=photo_url, caption=text, parse_mode="HTML"
+                    )
+                except Exception as photo_error:
+                    logger.warning(
+                        "Photo delivery failed for user %s; retrying text-only: %s",
+                        user_id, photo_error
+                    )
+                    await bot.send_message(
+                        user_id, text, parse_mode="HTML",
+                        disable_web_page_preview=True
+                    )
             else:
-                await bot.send_message(user["user_id"], text, parse_mode="HTML", disable_web_page_preview=True)
+                await bot.send_message(
+                    user_id, text, parse_mode="HTML",
+                    disable_web_page_preview=True
+                )
             sent += 1
         except Exception as e:
             failed += 1
-            logger.info("Could not notify user %s: %s", user["user_id"], e)
+            logger.warning("Could not deliver announcement to user %s: %s", user_id, e)
+
     notification_stats["sent"] += sent
     notification_stats["failed"] += failed
+    logger.info(
+        "Broadcast finished: %s delivered, %s failed, %s registered recipients",
+        sent, failed, len(users)
+    )
     return sent
 
 
