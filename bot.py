@@ -12,7 +12,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from config import BOT_TOKEN, ADMIN_IDS, WALLET_ADDRESS, CALLOUTS, TRENDING, MOVERS
 from database import (
-    init_db, create_order, update_order_status, get_order, get_user_orders,
+    init_db, close_db, create_order, update_order_status, get_order, get_user_orders,
     get_orders_by_status, get_stats, register_user, get_bot_users,
     add_trending_token, update_trending_token, delete_trending_token, get_trending_tokens
 )
@@ -264,10 +264,11 @@ Choose a service to get started:"""
 @dp.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
-    await send_banner_and_text(message, BANNER_MAIN, WELCOME_TEXT, main_menu_kb())
-
     user = message.from_user
+    # Persist the audience record before sending media so a banner failure
+    # cannot prevent a valid /start from registering the user.
     await register_user(user.id, user.username, user.first_name)
+    await send_banner_and_text(message, BANNER_MAIN, WELCOME_TEXT, main_menu_kb())
     username = f"@{escape(user.username)}" if user.username else "Not set"
     await notify_admins(
         "🆕 <b>New Bot Start</b>\n\n"
@@ -983,8 +984,12 @@ async def cmd_trendingremove(message: Message):
 
 async def main():
     await init_db()
-    logger.info("Database initialized. Bot starting...")
-    await dp.start_polling(bot)
+    logger.info("PostgreSQL database initialized. Bot starting...")
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await close_db()
+        await bot.session.close()
 
 
 if __name__ == "__main__":
