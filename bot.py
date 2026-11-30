@@ -210,6 +210,13 @@ async def scan_token(ca: str) -> dict:
                     "price": f"${float(best_pair.get('priceUsd', 0)):.8f}" if best_pair.get("priceUsd") else "N/A",
                     "market_cap": format_number(best_pair.get("marketCap") or best_pair.get("fdv") or 0),
                     "liquidity": format_number(best_pair.get("liquidity", {}).get("usd", 0)),
+                    "volume_1h": format_number(best_pair.get("volume", {}).get("h1", 0)),
+                    "buys_1h": int(best_pair.get("txns", {}).get("h1", {}).get("buys", 0) or 0),
+                    "sells_1h": int(best_pair.get("txns", {}).get("h1", {}).get("sells", 0) or 0),
+                    "age_hours": (
+                        max(0, (datetime.now().timestamp() * 1000 - int(best_pair["pairCreatedAt"])) / 3600000)
+                        if best_pair.get("pairCreatedAt") else None
+                    ),
                     "dex": best_pair.get("dexId", "Unknown")
                 }
     except Exception as e:
@@ -703,6 +710,56 @@ async def notify_all_users(text: str):
         except Exception as e:
             logger.info("Could not notify user %s: %s", user["user_id"], e)
     return sent
+
+
+@dp.message(Command("trendingpost"))
+async def cmd_trendingpost(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+
+    args = message.text.split(maxsplit=1)
+    if len(args) != 2:
+        await message.answer("Usage: /trendingpost CONTRACT_ADDRESS")
+        return
+
+    ca = args[1].strip()
+    if len(ca) < 32 or len(ca) > 50:
+        await message.answer("❌ That does not look like a valid Solana contract address.")
+        return
+
+    status = await message.answer("🔎 Fetching live token data from DexScreener...")
+    token = await scan_token(ca)
+    if not token.get("success"):
+        await status.edit_text("❌ Token data not found. Check the contract address and try again.")
+        return
+
+    age = f"{token['age_hours']:.1f}h" if token.get("age_hours") is not None else "N/A"
+    pump_url = f"https://pump.fun/coin/{ca}"
+    chart_url = f"https://dexscreener.com/solana/{ca}"
+    post = (
+        "🚨 <b>NEW PUMP.FUN TRENDING</b>\\n"
+        f"🪙 <b>{escape(token['name'])} (${escape(token['symbol'])})</b>\\n"
+        f"⏱ Age: {age}\\n\\n"
+        "📊 <b>Stats</b>\\n"
+        f"💎 Market Cap: {escape(token['market_cap'])}\\n"
+        f"💧 Liquidity: {escape(token['liquidity'])}\\n"
+        f"📊 Volume (1H): {escape(token['volume_1h'])}\\n"
+        f"🛒 Buys (1H): {token['buys_1h']}  |  Sells: {token['sells_1h']}\\n\\n"
+        f"📄 <b>CA:</b> <code>{escape(ca)}</code>\\n"
+        f"🚀 <a href=\"{pump_url}\">Buy on Pump.fun</a>  |  "
+        f"📈 <a href=\"{chart_url}\">View Chart</a>\\n"
+        "⚠️ DYOR. Trending visibility is not investment advice."
+    )
+
+    sent = await notify_all_users(post)
+    await status.edit_text(
+        "✅ <b>Trending announcement published.</b>\\n\\n"
+        f"Token: <b>{escape(token['name'])} (${escape(token['symbol'])})</b>\\n"
+        f"Notifications delivered: <b>{sent}</b> users.",
+        parse_mode="HTML"
+    )
+    logger.info("Trending post published by admin %s for %s; delivered to %s users",
+                message.from_user.id, ca, sent)
 
 
 @dp.message(Command("trendinglist"))
