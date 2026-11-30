@@ -55,8 +55,8 @@ python bot.py
 | `/stats` | Show statistics |
 | `/order PF-xxxxxx` | View order details |
 | `/trendinglist` | List featured tokens |
-| `/trendingadd Name | SYMBOL | CA | Link` | Add a token and notify users |
-| `/trendingedit ID | Name | SYMBOL | CA | Link` | Edit a token and notify users |
+| `/trendingadd Name \| SYMBOL \| CA \| Link` | Add a token and notify users |
+| `/trendingedit ID | Name \| SYMBOL \| CA \| Link` | Edit a token and notify users |
 | `/trendingremove ID` | Remove a token and notify users |
 
 ## Notes
