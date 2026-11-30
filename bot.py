@@ -1,11 +1,10 @@
 import asyncio
 import logging
-import os
 from datetime import datetime
 import aiohttp
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message, FSInputFile
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -21,11 +20,11 @@ bot = Bot(token=BOT_TOKEN)
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
 
-# Banner paths
-ASSETS_DIR = "assets"
-BANNER_CALLOUTS = os.path.join(ASSETS_DIR, "callouts.jpg")
-BANNER_TRENDING = os.path.join(ASSETS_DIR, "trending.jpg")
-BANNER_MOVERS = os.path.join(ASSETS_DIR, "movers.jpg")
+# Banner image URLs (Telegram fetches these directly; no local asset files required)
+BANNER_MAIN = "https://cdn.phototourl.com/anon/2026-11-30-c99be26e-770f-42b9-8868-fa611292da1d.jpg"
+BANNER_CALLOUTS = "https://cdn.phototourl.com/anon/2026-11-30-0a18adc5-439e-45d5-b81c-4798f515738a.jpg"
+BANNER_TRENDING = "https://cdn.phototourl.com/anon/2026-11-30-2558b76d-7b0c-4001-9512-cb146532a5e4.jpg"
+BANNER_MOVERS = "https://cdn.phototourl.com/anon/2026-11-30-7a1aa97c-1f4d-4ae8-a84a-23381a913b70.jpg"
 
 
 class OrderStates(StatesGroup):
@@ -213,13 +212,14 @@ async def scan_token(ca: str) -> dict:
         return {"success": False}
 
 
-async def send_banner_and_text(message: Message, banner_path: str, text: str, reply_markup):
-    """Send banner image + text if the image exists, otherwise just text."""
-    if os.path.exists(banner_path):
-        photo = FSInputFile(banner_path)
-        await message.answer_photo(photo=photo, caption=text, reply_markup=reply_markup, parse_mode="HTML")
-    else:
-        await message.answer(text, reply_markup=reply_markup, parse_mode="HTML")
+async def send_banner_and_text(message: Message, banner_url: str, text: str, reply_markup):
+    """Send a remote banner image with its caption and menu keyboard."""
+    await message.answer_photo(
+        photo=banner_url,
+        caption=text,
+        reply_markup=reply_markup,
+        parse_mode="HTML"
+    )
 
 
 # -------------------- User Handlers --------------------
@@ -251,14 +251,14 @@ Select a service below to get started:"""
 @dp.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
-    await message.answer(WELCOME_TEXT, reply_markup=main_menu_kb(), parse_mode="HTML")
+    await send_banner_and_text(message, BANNER_MAIN, WELCOME_TEXT, main_menu_kb())
 
 
 @dp.callback_query(F.data == "back_main")
 async def back_to_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     await callback.message.delete()
-    await callback.message.answer(WELCOME_TEXT, reply_markup=main_menu_kb(), parse_mode="HTML")
+    await send_banner_and_text(callback.message, BANNER_MAIN, WELCOME_TEXT, main_menu_kb())
     await callback.answer()
 
 
