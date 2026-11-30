@@ -217,6 +217,7 @@ async def scan_token(ca: str) -> dict:
                         max(0, (datetime.now().timestamp() * 1000 - int(best_pair["pairCreatedAt"])) / 3600000)
                         if best_pair.get("pairCreatedAt") else None
                     ),
+                    "image_url": best_pair.get("info", {}).get("imageUrl") or base.get("imageUrl") or base.get("logoURI"),
                     "dex": best_pair.get("dexId", "Unknown")
                 }
     except Exception as e:
@@ -700,12 +701,15 @@ async def cmd_order(message: Message):
     await message.answer(text, parse_mode="HTML")
 
 
-async def notify_all_users(text: str):
+async def notify_all_users(text: str, photo_url: str = None):
     users = await get_bot_users()
     sent = 0
     for user in users:
         try:
-            await bot.send_message(user["user_id"], text, parse_mode="HTML", disable_web_page_preview=True)
+            if photo_url:
+                await bot.send_photo(user["user_id"], photo=photo_url, caption=text, parse_mode="HTML")
+            else:
+                await bot.send_message(user["user_id"], text, parse_mode="HTML", disable_web_page_preview=True)
             sent += 1
         except Exception as e:
             logger.info("Could not notify user %s: %s", user["user_id"], e)
@@ -760,16 +764,32 @@ async def cmd_trendingpost(message: Message, state: FSMContext):
         "⚠️ DYOR. Trending visibility is not investment advice."
     )
 
-    await state.update_data(pending_trending_post=post, pending_trending_ca=ca)
-    await status.delete()
-    await message.answer(
-        "👀 <b>Review your trending announcement below.</b>\n"
-        "Nothing will be sent to users until you approve it.\n\n"
-        + post,
-        reply_markup=trending_post_review_kb(),
-        parse_mode="HTML",
-        disable_web_page_preview=True
+    image_url = token.get("image_url")
+    await state.update_data(
+        pending_trending_post=post,
+        pending_trending_ca=ca,
+        pending_trending_image=image_url
     )
+    await status.delete()
+    review_text = (
+        "👀 <b>Review your trending announcement below.</b>\\n"
+        "Nothing will be sent to users until you approve it.\\n\\n"
+        + post
+    )
+    if image_url:
+        await message.answer_photo(
+            photo=image_url,
+            caption=review_text,
+            reply_markup=trending_post_review_kb(),
+            parse_mode="HTML"
+        )
+    else:
+        await message.answer(
+            review_text,
+            reply_markup=trending_post_review_kb(),
+            parse_mode="HTML",
+            disable_web_page_preview=True
+        )
 
 
 @dp.callback_query(F.data == "trendingpost_publish")
@@ -781,13 +801,18 @@ async def publish_trendingpost(callback: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     post = data.get("pending_trending_post")
     ca = data.get("pending_trending_ca")
+    image_url = data.get("pending_trending_image")
     if not post or not ca:
         await callback.answer("This preview has expired. Generate it again.", show_alert=True)
         return
 
     await callback.answer("Publishing announcement...")
-    sent = await notify_all_users(post)
-    await state.update_data(pending_trending_post=None, pending_trending_ca=None)
+    sent = await notify_all_users(post, photo_url=image_url)
+    await state.update_data(
+        pending_trending_post=None,
+        pending_trending_ca=None,
+        pending_trending_image=None
+    )
     await callback.message.edit_reply_markup(reply_markup=None)
     await callback.message.answer(
         "✅ <b>Trending announcement published.</b>\n"
@@ -804,7 +829,11 @@ async def cancel_trendingpost(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Not authorized.", show_alert=True)
         return
 
-    await state.update_data(pending_trending_post=None, pending_trending_ca=None)
+    await state.update_data(
+        pending_trending_post=None,
+        pending_trending_ca=None,
+        pending_trending_image=None
+    )
     await callback.message.edit_reply_markup(reply_markup=None)
     await callback.message.answer("❌ Trending announcement cancelled. No users were notified.")
     await callback.answer("Cancelled.")
