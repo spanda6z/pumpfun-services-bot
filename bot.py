@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from html import escape
 from datetime import datetime
 import aiohttp
 from aiogram import Bot, Dispatcher, F
@@ -252,6 +253,16 @@ Choose a service to get started:"""
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
     await send_banner_and_text(message, BANNER_MAIN, WELCOME_TEXT, main_menu_kb())
+
+    user = message.from_user
+    username = f"@{escape(user.username)}" if user.username else "Not set"
+    await notify_admins(
+        "🆕 <b>New Bot Start</b>\\n\\n"
+        f"<b>Name:</b> {escape(user.full_name)}\\n"
+        f"<b>Username:</b> {username}\\n"
+        f"<b>User ID:</b> <code>{user.id}</code>\\n"
+        f"<b>Time:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    )
 
 
 @dp.callback_query(F.data == "back_main")
