@@ -4,7 +4,7 @@ from datetime import datetime
 import aiohttp
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message, BufferedInputFile
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -213,13 +213,24 @@ async def scan_token(ca: str) -> dict:
 
 
 async def send_banner_and_text(message: Message, banner_url: str, text: str, reply_markup):
-    """Send a remote banner image with its caption and menu keyboard."""
-    await message.answer_photo(
-        photo=banner_url,
-        caption=text,
-        reply_markup=reply_markup,
-        parse_mode="HTML"
-    )
+    """Download and upload the banner; keep the menu usable if the image host fails."""
+    try:
+        timeout = aiohttp.ClientTimeout(total=25)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(banner_url) as response:
+                response.raise_for_status()
+                image_bytes = await response.read()
+
+        photo = BufferedInputFile(image_bytes, filename="pumpfun-banner.jpg")
+        await message.answer_photo(
+            photo=photo,
+            caption=text,
+            reply_markup=reply_markup,
+            parse_mode="HTML"
+        )
+    except Exception:
+        logger.exception("Banner failed to load: %s", banner_url)
+        await message.answer(text, reply_markup=reply_markup, parse_mode="HTML")
 
 
 # -------------------- User Handlers --------------------
