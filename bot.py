@@ -21,10 +21,10 @@ storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
 
 # Banner image URLs (Telegram fetches these directly; no local asset files required)
-BANNER_MAIN = "https://cdn.phototourl.com/anon/2026-11-30-c99be26e-770f-42b9-8868-fa611292da1d.jpg"
-BANNER_CALLOUTS = "https://cdn.phototourl.com/anon/2026-11-30-0a18adc5-439e-45d5-b81c-4798f515738a.jpg"
+BANNER_MAIN = "https://cdn.phototourl.com/anon/2026-11-30-7a1aa97c-1f4d-4ae8-a84a-23381a913b70.jpg"
+BANNER_CALLOUTS = "https://cdn.phototourl.com/anon/2026-11-30-c99be26e-770f-42b9-8868-fa611292da1d.jpg"
 BANNER_TRENDING = "https://cdn.phototourl.com/anon/2026-11-30-2558b76d-7b0c-4001-9512-cb146532a5e4.jpg"
-BANNER_MOVERS = "https://cdn.phototourl.com/anon/2026-11-30-7a1aa97c-1f4d-4ae8-a84a-23381a913b70.jpg"
+BANNER_MOVERS = "https://cdn.phototourl.com/anon/2026-11-30-0a18adc5-439e-45d5-b81c-4798f515738a.jpg"
 
 
 class OrderStates(StatesGroup):
