@@ -1,54 +1,38 @@
 # Pumpfun Boost Bot
 
-Professional Telegram bot for selling Pump.fun visibility services:
+Professional Telegram bot for selling Pump.fun visibility services (Callouts, Trending, Movers).
 
-- **Callouts**
-- **Trending**
-- **Movers**
+## New Improved Flow
+
+1. User selects service & package
+2. Bot asks for **Contract Address (CA)** only
+3. Bot scans the CA and shows token info (Name, Symbol, Market Cap...)
+4. User confirms the token
+5. Bot asks for Telegram → Skip available
+6. Bot asks for Twitter → Skip available
+7. Bot asks for Website → Skip available
+8. Final Order Summary with all details + Continue button
+9. Payment screen
 
 ## Features
 
-- Clean multi-button menus
-- Package selection
-- **Token details collection** (Name, CA, Twitter, Telegram, etc.)
-- Order summary + payment screen
-- Admin notifications (with full token details)
+- Step-by-step clean flow
+- CA scanning (placeholder ready for real API)
+- Skip options for socials
+- Full order summary before payment
+- Admin notifications with complete token details
 - Unique Order IDs
-- Ready for Solana payment verification
 
 ## Setup
 
-1. Clone the repository
-2. Install dependencies:
 ```bash
 pip install -r requirements.txt
-```
-3. Copy `.env.example` to `.env` and fill in your values
-4. Run the bot:
-```bash
+cp .env.example .env
+# Edit .env with your BOT_TOKEN, ADMIN_IDS, WALLET_ADDRESS
 python bot.py
 ```
 
-## Configuration
+## Important
 
-Edit `.env`:
-
-```
-BOT_TOKEN=your_telegram_bot_token
-ADMIN_IDS=123456789,987654321
-WALLET_ADDRESS=YourSolanaWalletAddress
-```
-
-## Flow
-
-1. User selects service & package
-2. Bot asks for Token Details
-3. User sends token info
-4. Bot shows Order Summary + Payment instructions
-5. User sends TX hash
-6. Bot confirms (currently placeholder verification)
-
-## Notes
-
-- Payment verification is currently a placeholder. Integrate Solana RPC (Helius / QuickNode) for production.
-- User state is stored in memory. Add a database for production use.
+The `scan_token()` function is currently a placeholder.  
+Replace it with a real API (Birdeye, DexScreener, Helius, or pump.fun) for production use.

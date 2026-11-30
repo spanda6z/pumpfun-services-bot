@@ -1,8 +1,8 @@
 import asyncio
 import logging
 from datetime import datetime
-from aiogram import Bot, Dispatcher, F, types
-from aiogram.filters import CommandStart, Command
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import CommandStart
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -19,7 +19,11 @@ dp = Dispatcher(storage=storage)
 
 
 class OrderStates(StatesGroup):
-    waiting_for_token_details = State()
+    waiting_for_ca = State()
+    confirm_token = State()
+    waiting_for_telegram = State()
+    waiting_for_twitter = State()
+    waiting_for_website = State()
     waiting_for_tx = State()
 
 
@@ -38,7 +42,7 @@ def main_menu_kb() -> InlineKeyboardMarkup:
 
 
 def callouts_kb() -> InlineKeyboardMarkup:
-    buttons = [
+    return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="50 Callouts — 2 SOL", callback_data="pkg_callouts_50"),
             InlineKeyboardButton(text="100 Callouts — 3.5 SOL", callback_data="pkg_callouts_100")
@@ -53,13 +57,11 @@ def callouts_kb() -> InlineKeyboardMarkup:
         [
             InlineKeyboardButton(text="🔙 Back to Menu", callback_data="back_main")
         ]
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=buttons)
+    ])
 
 
 def trending_kb() -> InlineKeyboardMarkup:
-    buttons = [
-        # Top 3
+    return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="Top 3 • 3h — 2.2 SOL", callback_data="pkg_top3_3h"),
             InlineKeyboardButton(text="Top 3 • 6h — 4 SOL", callback_data="pkg_top3_6h")
@@ -68,7 +70,6 @@ def trending_kb() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="Top 3 • 12h — 7 SOL", callback_data="pkg_top3_12h"),
             InlineKeyboardButton(text="Top 3 • 24h — 10 SOL", callback_data="pkg_top3_24h")
         ],
-        # Top 6
         [
             InlineKeyboardButton(text="Top 6 • 3h — 1.5 SOL", callback_data="pkg_top6_3h"),
             InlineKeyboardButton(text="Top 6 • 6h — 2.5 SOL", callback_data="pkg_top6_6h")
@@ -77,7 +78,6 @@ def trending_kb() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="Top 6 • 12h — 4 SOL", callback_data="pkg_top6_12h"),
             InlineKeyboardButton(text="Top 6 • 24h — 6 SOL", callback_data="pkg_top6_24h")
         ],
-        # Top 12
         [
             InlineKeyboardButton(text="Top 12 • 3h — 1 SOL", callback_data="pkg_top12_3h"),
             InlineKeyboardButton(text="Top 12 • 6h — 1.5 SOL", callback_data="pkg_top12_6h")
@@ -89,14 +89,35 @@ def trending_kb() -> InlineKeyboardMarkup:
         [
             InlineKeyboardButton(text="🔙 Back to Menu", callback_data="back_main")
         ]
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=buttons)
+    ])
 
 
 def movers_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✅ Buy Movers — 3 SOL", callback_data="pkg_movers")],
         [InlineKeyboardButton(text="🔙 Back to Menu", callback_data="back_main")]
+    ])
+
+
+def confirm_token_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="✅ Confirm", callback_data="confirm_token"),
+            InlineKeyboardButton(text="❌ Wrong CA", callback_data="wrong_ca")
+        ]
+    ])
+
+
+def skip_kb(skip_callback: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⏩ Skip", callback_data=skip_callback)]
+    ])
+
+
+def continue_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➡️ Continue to Payment", callback_data="continue_payment")],
+        [InlineKeyboardButton(text="❌ Cancel", callback_data="cancel_order")]
     ])
 
 
@@ -139,6 +160,22 @@ async def notify_admins(text: str):
 
 def generate_order_id() -> str:
     return f"PF-{datetime.now().strftime('%H%M%S')}"
+
+
+async def scan_token(ca: str) -> dict:
+    """
+    Placeholder for real token scanner.
+    Replace this with real API (Birdeye, DexScreener, Helius, or pump.fun API).
+    """
+    # Simulated response for demo
+    return {
+        "name": "Scanned Token",
+        "symbol": "TOKEN",
+        "ca": ca,
+        "market_cap": "N/A",
+        "price": "N/A",
+        "success": True
+    }
 
 
 # -------------------- Handlers --------------------
@@ -223,68 +260,192 @@ async def select_package(callback: CallbackQuery, state: FSMContext):
     )
 
     text = (
-        "📝 Token Details Required\n\n"
-        "Please send the details of the token you want to promote in this format:\n\n"
-        "Token Name: \n"
-        "Contract Address: \n"
-        "Twitter/X: \n"
-        "Telegram: \n"
-        "Website: (optional)\n"
-        "Any notes: (optional)\n\n"
-        "Example:\n"
-        "Token Name: PEPE AI\n"
-        "Contract Address: 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\n"
-        "Twitter: https://x.com/pepeai\n"
-        "Telegram: https://t.me/pepeai"
+        f"✅ You selected: <b>{package['name']}</b>\n"
+        f"Price: <b>{package['price']} SOL</b>\n\n"
+        f"Please paste the <b>Contract Address (CA)</b> of the token you want to promote:"
     )
-
-    await callback.message.edit_text(text)
-    await state.set_state(OrderStates.waiting_for_token_details)
+    await callback.message.edit_text(text, parse_mode="HTML")
+    await state.set_state(OrderStates.waiting_for_ca)
     await callback.answer()
 
 
-@dp.message(OrderStates.waiting_for_token_details)
-async def process_token_details(message: Message, state: FSMContext):
-    token_details = message.text.strip()
+@dp.message(OrderStates.waiting_for_ca)
+async def process_ca(message: Message, state: FSMContext):
+    ca = message.text.strip()
 
-    data = await state.get_data()
-    package_name = data.get("package_name")
-    price = data.get("price")
-    order_id = data.get("order_id")
+    # Basic validation
+    if len(ca) < 32 or len(ca) > 50:
+        await message.answer("❌ Invalid Contract Address. Please send a valid Solana CA.")
+        return
 
-    await state.update_data(token_details=token_details)
+    await message.answer("🔍 Scanning token...")
 
-    text = (
-        f"✅ Order Summary\n\n"
-        f"Service: {package_name}\n"
-        f"Price: {price} SOL\n\n"
-        f"📌 Token Details:\n"
-        f"{token_details}\n\n"
-        f"📌 Payment Instructions:\n"
-        f"1. Send exactly {price} SOL to the address below\n"
-        f"2. After sending, reply with the transaction signature (TX hash)\n\n"
-        f"Wallet Address:\n"
-        f"`{WALLET_ADDRESS}`\n\n"
-        f"⚠️ Important:\n"
-        f"• Send the exact amount\n"
-        f"• Only SOL is accepted\n"
-        f"• Do not close this chat until payment is confirmed"
+    token_info = await scan_token(ca)
+
+    if not token_info.get("success"):
+        await message.answer("❌ Could not find this token. Please check the CA and try again.")
+        return
+
+    await state.update_data(
+        ca=ca,
+        token_name=token_info.get("name", "Unknown"),
+        token_symbol=token_info.get("symbol", "???"),
+        market_cap=token_info.get("market_cap", "N/A"),
+        price_usd=token_info.get("price", "N/A")
     )
 
-    await message.answer(text, reply_markup=payment_kb(), parse_mode="Markdown")
-    await state.set_state(OrderStates.waiting_for_tx)
+    text = (
+        f"🔍 Token Found\n\n"
+        f"Name: <b>{token_info.get('name')}</b>\n"
+        f"Symbol: <b>{token_info.get('symbol')}</b>\n"
+        f"CA: <code>{ca}</code>\n"
+        f"Market Cap: {token_info.get('market_cap')}\n"
+        f"Price: {token_info.get('price')}\n\n"
+        f"Is this the correct token?"
+    )
+    await message.answer(text, reply_markup=confirm_token_kb(), parse_mode="HTML")
+    await state.set_state(OrderStates.confirm_token)
 
-    # Notify admins that order is ready for payment
-    user = message.from_user
+
+@dp.callback_query(F.data == "wrong_ca")
+async def wrong_ca(callback: CallbackQuery, state: FSMContext):
+    await callback.message.edit_text(
+        "Please paste the correct <b>Contract Address (CA)</b>:",
+        parse_mode="HTML"
+    )
+    await state.set_state(OrderStates.waiting_for_ca)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "confirm_token")
+async def confirm_token(callback: CallbackQuery, state: FSMContext):
+    text = (
+        "💬 Please send the <b>Telegram</b> link of the project\n\n"
+        "Or press Skip if not available."
+    )
+    await callback.message.edit_text(text, reply_markup=skip_kb("skip_telegram"), parse_mode="HTML")
+    await state.set_state(OrderStates.waiting_for_telegram)
+    await callback.answer()
+
+
+@dp.message(OrderStates.waiting_for_telegram)
+async def process_telegram(message: Message, state: FSMContext):
+    await state.update_data(telegram=message.text.strip())
+    await ask_twitter(message, state)
+
+
+@dp.callback_query(F.data == "skip_telegram")
+async def skip_telegram(callback: CallbackQuery, state: FSMContext):
+    await state.update_data(telegram="Not provided")
+    await ask_twitter(callback.message, state, edit=True)
+    await callback.answer()
+
+
+async def ask_twitter(message_or_msg, state: FSMContext, edit: bool = False):
+    text = (
+        "🐦 Please send the <b>Twitter / X</b> link of the project\n\n"
+        "Or press Skip if not available."
+    )
+    kb = skip_kb("skip_twitter")
+    if edit:
+        await message_or_msg.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    else:
+        await message_or_msg.answer(text, reply_markup=kb, parse_mode="HTML")
+    await state.set_state(OrderStates.waiting_for_twitter)
+
+
+@dp.message(OrderStates.waiting_for_twitter)
+async def process_twitter(message: Message, state: FSMContext):
+    await state.update_data(twitter=message.text.strip())
+    await ask_website(message, state)
+
+
+@dp.callback_query(F.data == "skip_twitter")
+async def skip_twitter(callback: CallbackQuery, state: FSMContext):
+    await state.update_data(twitter="Not provided")
+    await ask_website(callback.message, state, edit=True)
+    await callback.answer()
+
+
+async def ask_website(message_or_msg, state: FSMContext, edit: bool = False):
+    text = (
+        "🌐 Please send the <b>Website</b> of the project\n\n"
+        "Or press Skip if not available."
+    )
+    kb = skip_kb("skip_website")
+    if edit:
+        await message_or_msg.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    else:
+        await message_or_msg.answer(text, reply_markup=kb, parse_mode="HTML")
+    await state.set_state(OrderStates.waiting_for_website)
+
+
+@dp.message(OrderStates.waiting_for_website)
+async def process_website(message: Message, state: FSMContext):
+    await state.update_data(website=message.text.strip())
+    await show_final_summary(message, state)
+
+
+@dp.callback_query(F.data == "skip_website")
+async def skip_website(callback: CallbackQuery, state: FSMContext):
+    await state.update_data(website="Not provided")
+    await show_final_summary(callback.message, state, edit=True)
+    await callback.answer()
+
+
+async def show_final_summary(message_or_msg, state: FSMContext, edit: bool = False):
+    data = await state.get_data()
+
+    text = (
+        f"📋 <b>Order Summary</b>\n\n"
+        f"<b>Service:</b> {data.get('package_name')}\n"
+        f"<b>Price:</b> {data.get('price')} SOL\n\n"
+        f"<b>Token Details:</b>\n"
+        f"• Name: {data.get('token_name')} ({data.get('token_symbol')})\n"
+        f"• CA: <code>{data.get('ca')}</code>\n"
+        f"• Market Cap: {data.get('market_cap')}\n"
+        f"• Telegram: {data.get('telegram')}\n"
+        f"• Twitter: {data.get('twitter')}\n"
+        f"• Website: {data.get('website')}\n\n"
+        f"Please review everything carefully."
+    )
+
+    if edit:
+        await message_or_msg.edit_text(text, reply_markup=continue_kb(), parse_mode="HTML")
+    else:
+        await message_or_msg.answer(text, reply_markup=continue_kb(), parse_mode="HTML")
+
+
+@dp.callback_query(F.data == "continue_payment")
+async def continue_to_payment(callback: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+
+    text = (
+        f"💰 <b>Payment</b>\n\n"
+        f"Service: {data.get('package_name')}\n"
+        f"Price: <b>{data.get('price')} SOL</b>\n\n"
+        f"Send exactly <b>{data.get('price')} SOL</b> to:\n\n"
+        f"<code>{WALLET_ADDRESS}</code>\n\n"
+        f"After sending, reply with the <b>Transaction Signature (TX hash)</b>."
+    )
+
+    await callback.message.edit_text(text, reply_markup=payment_kb(), parse_mode="HTML")
+    await state.set_state(OrderStates.waiting_for_tx)
+    await callback.answer()
+
+    # Notify admins
+    user = callback.from_user
     admin_text = (
-        f"🛒 New Order Started\n\n"
+        f"🛒 <b>New Order Ready for Payment</b>\n\n"
         f"User: @{user.username or 'N/A'} (ID: {user.id})\n"
-        f"Service: {package_name}\n"
-        f"Price: {price} SOL\n"
-        f"Order ID: #{order_id}\n\n"
-        f"Token Details:\n"
-        f"{token_details}\n\n"
-        f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+        f"Service: {data.get('package_name')}\n"
+        f"Price: {data.get('price')} SOL\n"
+        f"Order ID: #{data.get('order_id')}\n\n"
+        f"Token: {data.get('token_name')} ({data.get('token_symbol')})\n"
+        f"CA: <code>{data.get('ca')}</code>\n"
+        f"Telegram: {data.get('telegram')}\n"
+        f"Twitter: {data.get('twitter')}\n"
+        f"Website: {data.get('website')}"
     )
     await notify_admins(admin_text)
 
@@ -302,70 +463,51 @@ async def cancel_order(callback: CallbackQuery, state: FSMContext):
 @dp.message(OrderStates.waiting_for_tx)
 async def process_tx(message: Message, state: FSMContext):
     tx_hash = message.text.strip()
-
     data = await state.get_data()
-    package_name = data.get("package_name")
-    price = data.get("price")
-    order_id = data.get("order_id")
-    token_details = data.get("token_details", "N/A")
 
     await message.answer(
-        "⏳ Payment received!\n\n"
-        "We are verifying your transaction...\n"
-        "This usually takes less than 1 minute."
+        "⏳ Payment received!\n\nWe are verifying your transaction...\nThis usually takes less than 1 minute."
     )
 
-    # ======================================================
-    # PLACEHOLDER FOR REAL SOLANA VERIFICATION
-    # Replace this section with real RPC check (Helius / QuickNode / public RPC)
-    # ======================================================
-    is_valid = len(tx_hash) > 20  # basic check for now
+    # Placeholder verification
+    is_valid = len(tx_hash) > 20
 
     if is_valid:
         await state.clear()
 
         success_text = (
-            f"✅ Payment Confirmed!\n\n"
+            f"✅ <b>Payment Confirmed!</b>\n\n"
             f"Your order is now active.\n\n"
-            f"Service: {package_name}\n"
-            f"Order ID: #{order_id}\n\n"
+            f"Service: {data.get('package_name')}\n"
+            f"Order ID: #{data.get('order_id')}\n\n"
             f"We will start delivering shortly.\n"
-            f"You will receive updates in this chat.\n\n"
-            f"Thank you for using our service!"
+            f"Thank you for using Pumpfun Boost!"
         )
-        await message.answer(success_text, reply_markup=after_payment_kb())
+        await message.answer(success_text, reply_markup=after_payment_kb(), parse_mode="HTML")
 
-        # Notify admins about successful payment
         user = message.from_user
         admin_text = (
-            f"✅ Payment Confirmed\n\n"
+            f"✅ <b>Payment Confirmed</b>\n\n"
             f"User: @{user.username or 'N/A'} (ID: {user.id})\n"
-            f"Service: {package_name}\n"
-            f"Price: {price} SOL\n"
-            f"Order ID: #{order_id}\n\n"
-            f"Token Details:\n"
-            f"{token_details}\n\n"
-            f"TX: `{tx_hash}`"
+            f"Service: {data.get('package_name')}\n"
+            f"Price: {data.get('price')} SOL\n"
+            f"Order ID: #{data.get('order_id')}\n\n"
+            f"Token: {data.get('token_name')} ({data.get('token_symbol')})\n"
+            f"CA: <code>{data.get('ca')}</code>\n"
+            f"TX: <code>{tx_hash}</code>"
         )
         await notify_admins(admin_text)
     else:
-        await message.answer(
-            "❌ Invalid transaction hash.\n\n"
-            "Please send a valid Solana transaction signature."
-        )
+        await message.answer("❌ Invalid transaction hash. Please send a valid Solana TX signature.")
 
 
 @dp.callback_query(F.data == "support")
 async def support(callback: CallbackQuery):
     await callback.message.answer(
-        "💬 Support\n\n"
-        "Please contact the admin for any issues.\n"
-        "You can also reply here with your question."
+        "💬 Support\n\nPlease contact the admin for any issues."
     )
     await callback.answer()
 
-
-# -------------------- Main --------------------
 
 async def main():
     logger.info("Bot is starting...")
