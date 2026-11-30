@@ -1,4 +1,4 @@
-# Pump.fun Services Bot
+# Pumpfun Boost Bot
 
 Professional Telegram bot for selling Pump.fun visibility services:
 
@@ -6,11 +6,13 @@ Professional Telegram bot for selling Pump.fun visibility services:
 - **Trending**
 - **Movers**
 
-Features:
+## Features
+
 - Clean multi-button menus
-- Full package selection flow
-- Automatic order summary
-- Admin notifications
+- Package selection
+- **Token details collection** (Name, CA, Twitter, Telegram, etc.)
+- Order summary + payment screen
+- Admin notifications (with full token details)
 - Unique Order IDs
 - Ready for Solana payment verification
 
@@ -37,7 +39,16 @@ ADMIN_IDS=123456789,987654321
 WALLET_ADDRESS=YourSolanaWalletAddress
 ```
 
+## Flow
+
+1. User selects service & package
+2. Bot asks for Token Details
+3. User sends token info
+4. Bot shows Order Summary + Payment instructions
+5. User sends TX hash
+6. Bot confirms (currently placeholder verification)
+
 ## Notes
 
-- Payment verification is currently a placeholder. You can integrate Solana RPC (Helius, QuickNode, or public RPC) to automatically check transactions.
-- The bot stores temporary user state in memory. For production, add a database (SQLite / Redis / MongoDB).
+- Payment verification is currently a placeholder. Integrate Solana RPC (Helius / QuickNode) for production.
+- User state is stored in memory. Add a database for production use.

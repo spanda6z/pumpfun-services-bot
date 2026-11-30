@@ -19,6 +19,7 @@ dp = Dispatcher(storage=storage)
 
 
 class OrderStates(StatesGroup):
+    waiting_for_token_details = State()
     waiting_for_tx = State()
 
 
@@ -131,7 +132,7 @@ def get_package(callback_data: str):
 async def notify_admins(text: str):
     for admin_id in ADMIN_IDS:
         try:
-            await bot.send_message(admin_id, text)
+            await bot.send_message(admin_id, text, parse_mode="Markdown")
         except Exception as e:
             logger.error(f"Failed to notify admin {admin_id}: {e}")
 
@@ -146,7 +147,7 @@ def generate_order_id() -> str:
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
     text = (
-        "🚀 Welcome to Pump Services Bot\n\n"
+        "🚀 Welcome to Pumpfun Boost\n\n"
         "Boost your token on Pump.fun with real visibility.\n\n"
         "We offer three services:\n\n"
         "📢 Callouts – Push your token into the Callouts feed\n"
@@ -161,7 +162,7 @@ async def cmd_start(message: Message, state: FSMContext):
 async def back_to_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     text = (
-        "🚀 Welcome to Pump Services Bot\n\n"
+        "🚀 Welcome to Pumpfun Boost\n\n"
         "Boost your token on Pump.fun with real visibility.\n\n"
         "We offer three services:\n\n"
         "📢 Callouts – Push your token into the Callouts feed\n"
@@ -222,11 +223,45 @@ async def select_package(callback: CallbackQuery, state: FSMContext):
     )
 
     text = (
+        "📝 Token Details Required\n\n"
+        "Please send the details of the token you want to promote in this format:\n\n"
+        "Token Name: \n"
+        "Contract Address: \n"
+        "Twitter/X: \n"
+        "Telegram: \n"
+        "Website: (optional)\n"
+        "Any notes: (optional)\n\n"
+        "Example:\n"
+        "Token Name: PEPE AI\n"
+        "Contract Address: 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\n"
+        "Twitter: https://x.com/pepeai\n"
+        "Telegram: https://t.me/pepeai"
+    )
+
+    await callback.message.edit_text(text)
+    await state.set_state(OrderStates.waiting_for_token_details)
+    await callback.answer()
+
+
+@dp.message(OrderStates.waiting_for_token_details)
+async def process_token_details(message: Message, state: FSMContext):
+    token_details = message.text.strip()
+
+    data = await state.get_data()
+    package_name = data.get("package_name")
+    price = data.get("price")
+    order_id = data.get("order_id")
+
+    await state.update_data(token_details=token_details)
+
+    text = (
         f"✅ Order Summary\n\n"
-        f"Service: {package['name']}\n"
-        f"Price: {package['price']} SOL\n\n"
+        f"Service: {package_name}\n"
+        f"Price: {price} SOL\n\n"
+        f"📌 Token Details:\n"
+        f"{token_details}\n\n"
         f"📌 Payment Instructions:\n"
-        f"1. Send exactly {package['price']} SOL to the address below\n"
+        f"1. Send exactly {price} SOL to the address below\n"
         f"2. After sending, reply with the transaction signature (TX hash)\n\n"
         f"Wallet Address:\n"
         f"`{WALLET_ADDRESS}`\n\n"
@@ -236,18 +271,19 @@ async def select_package(callback: CallbackQuery, state: FSMContext):
         f"• Do not close this chat until payment is confirmed"
     )
 
-    await callback.message.edit_text(text, reply_markup=payment_kb(), parse_mode="Markdown")
+    await message.answer(text, reply_markup=payment_kb(), parse_mode="Markdown")
     await state.set_state(OrderStates.waiting_for_tx)
-    await callback.answer()
 
-    # Notify admins
-    user = callback.from_user
+    # Notify admins that order is ready for payment
+    user = message.from_user
     admin_text = (
         f"🛒 New Order Started\n\n"
         f"User: @{user.username or 'N/A'} (ID: {user.id})\n"
-        f"Service: {package['name']}\n"
-        f"Price: {package['price']} SOL\n"
-        f"Order ID: #{order_id}\n"
+        f"Service: {package_name}\n"
+        f"Price: {price} SOL\n"
+        f"Order ID: #{order_id}\n\n"
+        f"Token Details:\n"
+        f"{token_details}\n\n"
         f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
     )
     await notify_admins(admin_text)
@@ -271,6 +307,7 @@ async def process_tx(message: Message, state: FSMContext):
     package_name = data.get("package_name")
     price = data.get("price")
     order_id = data.get("order_id")
+    token_details = data.get("token_details", "N/A")
 
     await message.answer(
         "⏳ Payment received!\n\n"
@@ -282,14 +319,7 @@ async def process_tx(message: Message, state: FSMContext):
     # PLACEHOLDER FOR REAL SOLANA VERIFICATION
     # Replace this section with real RPC check (Helius / QuickNode / public RPC)
     # ======================================================
-    # For now we accept any non-empty hash as "successful" for demo purposes.
-    # In production you MUST verify:
-    #   - transaction is confirmed
-    #   - exact amount sent
-    #   - destination is your wallet
-    # ======================================================
-
-    is_valid = len(tx_hash) > 20  # very basic check
+    is_valid = len(tx_hash) > 20  # basic check for now
 
     if is_valid:
         await state.clear()
@@ -312,8 +342,10 @@ async def process_tx(message: Message, state: FSMContext):
             f"User: @{user.username or 'N/A'} (ID: {user.id})\n"
             f"Service: {package_name}\n"
             f"Price: {price} SOL\n"
-            f"TX: `{tx_hash}`\n"
-            f"Order ID: #{order_id}"
+            f"Order ID: #{order_id}\n\n"
+            f"Token Details:\n"
+            f"{token_details}\n\n"
+            f"TX: `{tx_hash}`"
         )
         await notify_admins(admin_text)
     else:
