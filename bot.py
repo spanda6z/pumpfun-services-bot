@@ -701,9 +701,13 @@ async def cmd_order(message: Message):
     await message.answer(text, parse_mode="HTML")
 
 
+notification_stats = {"sent": 0, "failed": 0}
+
+
 async def notify_all_users(text: str, photo_url: str = None):
     users = await get_bot_users()
     sent = 0
+    failed = 0
     for user in users:
         try:
             if photo_url:
@@ -712,8 +716,33 @@ async def notify_all_users(text: str, photo_url: str = None):
                 await bot.send_message(user["user_id"], text, parse_mode="HTML", disable_web_page_preview=True)
             sent += 1
         except Exception as e:
+            failed += 1
             logger.info("Could not notify user %s: %s", user["user_id"], e)
+    notification_stats["sent"] += sent
+    notification_stats["failed"] += failed
     return sent
+
+
+@dp.message(Command("usercount"))
+async def cmd_usercount(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    users = await get_bot_users()
+    total = len(users)
+    sent = notification_stats["sent"]
+    failed = notification_stats["failed"]
+    await message.answer(
+        "👥 <b>Bot Audience Statistics</b>\\n\\n"
+        f"📋 Registered users: <b>{total}</b>\\n"
+        f"✅ Successful deliveries (since restart): <b>{sent}</b>\\n"
+        f"❌ Failed deliveries (since restart): <b>{failed}</b>\\n"
+        f"📨 Total delivery attempts: <b>{sent + failed}</b>\\n\\n"
+        "Note: Telegram does not provide a way to ping users in advance. "
+        "Successful/failed delivery counts are tracked from actual broadcast attempts "
+        "and reset when the bot restarts."
+    ,
+        parse_mode="HTML"
+    )
 
 
 def trending_post_review_kb() -> InlineKeyboardMarkup:
