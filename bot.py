@@ -11,7 +11,11 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from config import BOT_TOKEN, ADMIN_IDS, WALLET_ADDRESS, CALLOUTS, TRENDING, MOVERS
-from database import init_db, create_order, update_order_status, get_order, get_user_orders, get_orders_by_status, get_stats
+from database import (
+    init_db, create_order, update_order_status, get_order, get_user_orders,
+    get_orders_by_status, get_stats, register_user, get_bot_users,
+    add_trending_token, update_trending_token, delete_trending_token, get_trending_tokens
+)
 from payment import verify_solana_payment
 
 logging.basicConfig(level=logging.INFO)
@@ -255,6 +259,7 @@ async def cmd_start(message: Message, state: FSMContext):
     await send_banner_and_text(message, BANNER_MAIN, WELCOME_TEXT, main_menu_kb())
 
     user = message.from_user
+    await register_user(user.id, user.username, user.first_name)
     username = f"@{escape(user.username)}" if user.username else "Not set"
     await notify_admins(
         "🆕 <b>New Bot Start</b>\\n\\n"
@@ -287,12 +292,22 @@ async def show_callouts(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "menu_trending")
 async def show_trending(callback: CallbackQuery):
+    tokens = await get_trending_tokens()
     text = (
-        "📈 <b>Pump.fun Trending</b>\n\n"
-        "Get your token ranked on the official Trending board.\n"
-        "Higher position + longer duration = much more exposure.\n\n"
-        "Select your package:"
+        "📈 <b>Pump.fun Trending</b>\\n\\n"
+        "Get your token ranked on the official Trending board.\\n"
+        "Higher position + longer duration = much more exposure."
     )
+    if tokens:
+        text += "\\n\\n🔥 <b>Currently Trending</b>\\n"
+        for token in tokens[:10]:
+            token_line = f"• <b>{escape(token['name'])}</b> (${escape(token['symbol'])})"
+            if token.get("link"):
+                token_line += f' — <a href="{escape(token["link"], quote=True)}">View</a>'
+            text += token_line + "\\n"
+    else:
+        text += "\\n\\nNo tokens featured right now."
+    text += "\\nSelect your package:"
     await callback.message.delete()
     await send_banner_and_text(callback.message, BANNER_TRENDING, text, trending_kb())
     await callback.answer()
@@ -676,6 +691,103 @@ async def cmd_order(message: Message):
         f"Created: {order['created_at']}"
     )
     await message.answer(text, parse_mode="HTML")
+
+
+async def notify_all_users(text: str):
+    users = await get_bot_users()
+    sent = 0
+    for user in users:
+        try:
+            await bot.send_message(user["user_id"], text, parse_mode="HTML", disable_web_page_preview=True)
+            sent += 1
+        except Exception as e:
+            logger.info("Could not notify user %s: %s", user["user_id"], e)
+    return sent
+
+
+@dp.message(Command("trendinglist"))
+async def cmd_trendinglist(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    tokens = await get_trending_tokens()
+    if not tokens:
+        await message.answer("No trending tokens have been added yet.")
+        return
+    lines = ["📈 <b>Current Trending Tokens</b>"]
+    for token in tokens:
+        lines.append(
+            f"\\n<b>#{token['id']} — {escape(token['name'])} (${escape(token['symbol'])})</b>\\n"
+            f"CA: <code>{escape(token['ca'])}</code>"
+            + (f"\\nLink: {escape(token['link'])}" if token.get("link") else "")
+        )
+    await message.answer("\\n".join(lines), parse_mode="HTML", disable_web_page_preview=True)
+
+
+@dp.message(Command("trendingadd"))
+async def cmd_trendingadd(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    raw = message.text.partition(" ")[2].strip()
+    parts = [part.strip() for part in raw.split("|")]
+    if len(parts) not in (3, 4) or any(not part for part in parts[:3]):
+        await message.answer("Usage:\\n/trendingadd Name | SYMBOL | ContractAddress | Link(optional)")
+        return
+    name, symbol, ca = parts[:3]
+    link = parts[3] if len(parts) == 4 else ""
+    token_id = await add_trending_token(name, symbol, ca, link)
+    sent = await notify_all_users(
+        "🔥 <b>New Trending Token Added!</b>\\n\\n"
+        f"<b>{escape(name)} (${escape(symbol)})</b>\\n"
+        f"CA: <code>{escape(ca)}</code>"
+        + (f'\\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
+    )
+    await message.answer(f"✅ Added token #{token_id}. Notification sent to {sent} users.")
+
+
+@dp.message(Command("trendingedit"))
+async def cmd_trendingedit(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    raw = message.text.partition(" ")[2].strip()
+    parts = [part.strip() for part in raw.split("|")]
+    if len(parts) not in (4, 5) or not parts[0].isdigit() or any(not part for part in parts[1:4]):
+        await message.answer("Usage:\\n/trendingedit ID | Name | SYMBOL | ContractAddress | Link(optional)")
+        return
+    token_id = int(parts[0])
+    name, symbol, ca = parts[1:4]
+    link = parts[4] if len(parts) == 5 else ""
+    if not await update_trending_token(token_id, name, symbol, ca, link):
+        await message.answer("Token ID not found.")
+        return
+    sent = await notify_all_users(
+        "🔔 <b>Trending Token Updated</b>\\n\\n"
+        f"<b>{escape(name)} (${escape(symbol)})</b>\\n"
+        f"CA: <code>{escape(ca)}</code>"
+        + (f'\\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
+    )
+    await message.answer(f"✅ Updated token #{token_id}. Notification sent to {sent} users.")
+
+
+@dp.message(Command("trendingremove"))
+async def cmd_trendingremove(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    args = message.text.split(maxsplit=1)
+    if len(args) != 2 or not args[1].isdigit():
+        await message.answer("Usage: /trendingremove ID")
+        return
+    token_id = int(args[1])
+    tokens = await get_trending_tokens()
+    token = next((item for item in tokens if item["id"] == token_id), None)
+    if not token:
+        await message.answer("Token ID not found.")
+        return
+    await delete_trending_token(token_id)
+    sent = await notify_all_users(
+        "➖ <b>Trending Token Removed</b>\\n\\n"
+        f"<b>{escape(token['name'])} (${escape(token['symbol'])})</b> is no longer featured."
+    )
+    await message.answer(f"✅ Removed token #{token_id}. Notification sent to {sent} users.")
 
 
 # -------------------- Main --------------------
