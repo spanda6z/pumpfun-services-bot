@@ -712,8 +712,17 @@ async def notify_all_users(text: str):
     return sent
 
 
+def trending_post_review_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="✅ Publish to all users", callback_data="trendingpost_publish"),
+            InlineKeyboardButton(text="❌ Cancel", callback_data="trendingpost_cancel")
+        ]
+    ])
+
+
 @dp.message(Command("trendingpost"))
-async def cmd_trendingpost(message: Message):
+async def cmd_trendingpost(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
         return
 
@@ -727,7 +736,7 @@ async def cmd_trendingpost(message: Message):
         await message.answer("❌ That does not look like a valid Solana contract address.")
         return
 
-    status = await message.answer("🔎 Fetching live token data from DexScreener...")
+    status = await message.answer("🔎 Fetching token data from DexScreener...")
     token = await scan_token(ca)
     if not token.get("success"):
         await status.edit_text("❌ Token data not found. Check the contract address and try again.")
@@ -751,15 +760,54 @@ async def cmd_trendingpost(message: Message):
         "⚠️ DYOR. Trending visibility is not investment advice."
     )
 
+    await state.update_data(pending_trending_post=post, pending_trending_ca=ca)
+    await status.delete()
+    await message.answer(
+        "👀 <b>Review your trending announcement below.</b>\\n"
+        "Nothing will be sent to users until you approve it.\\n\\n"
+        + post,
+        reply_markup=trending_post_review_kb(),
+        parse_mode="HTML",
+        disable_web_page_preview=True
+    )
+
+
+@dp.callback_query(F.data == "trendingpost_publish")
+async def publish_trendingpost(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Not authorized.", show_alert=True)
+        return
+
+    data = await state.get_data()
+    post = data.get("pending_trending_post")
+    ca = data.get("pending_trending_ca")
+    if not post or not ca:
+        await callback.answer("This preview has expired. Generate it again.", show_alert=True)
+        return
+
+    await callback.answer("Publishing announcement...")
     sent = await notify_all_users(post)
-    await status.edit_text(
-        "✅ <b>Trending announcement published.</b>\\n\\n"
-        f"Token: <b>{escape(token['name'])} (${escape(token['symbol'])})</b>\\n"
+    await state.update_data(pending_trending_post=None, pending_trending_ca=None)
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.answer(
+        "✅ <b>Trending announcement published.</b>\\n"
         f"Notifications delivered: <b>{sent}</b> users.",
         parse_mode="HTML"
     )
-    logger.info("Trending post published by admin %s for %s; delivered to %s users",
-                message.from_user.id, ca, sent)
+    logger.info("Trending post approved by admin %s for %s; delivered to %s users",
+                callback.from_user.id, ca, sent)
+
+
+@dp.callback_query(F.data == "trendingpost_cancel")
+async def cancel_trendingpost(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("Not authorized.", show_alert=True)
+        return
+
+    await state.update_data(pending_trending_post=None, pending_trending_ca=None)
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.answer("❌ Trending announcement cancelled. No users were notified.")
+    await callback.answer("Cancelled.")
 
 
 @dp.message(Command("trendinglist"))
