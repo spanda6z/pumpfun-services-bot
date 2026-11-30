@@ -173,6 +173,23 @@ async def init_db():
             )
         """)
         await db.execute("""
+            CREATE TABLE IF NOT EXISTS tracked_coins (
+                id BIGSERIAL PRIMARY KEY,
+                ca TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                image_url TEXT NOT NULL,
+                baseline_market_cap DOUBLE PRECISION NOT NULL,
+                last_market_cap DOUBLE PRECISION NOT NULL,
+                started_at TEXT NOT NULL,
+                active BOOLEAN NOT NULL DEFAULT TRUE,
+                milestone_2x_sent BOOLEAN NOT NULL DEFAULT FALSE,
+                milestone_3x_sent BOOLEAN NOT NULL DEFAULT FALSE,
+                milestone_5x_sent BOOLEAN NOT NULL DEFAULT FALSE,
+                milestone_10x_sent BOOLEAN NOT NULL DEFAULT FALSE
+            )
+        """)
+        await db.execute("""
             INSERT INTO bot_users (user_id, username, first_name, started_at)
             SELECT DISTINCT user_id, username, NULL, COALESCE(created_at, $1)
             FROM orders
@@ -329,3 +346,59 @@ async def get_stats() -> Dict:
         """
     )
     return stats
+
+
+async def add_tracked_coin(ca: str, name: str, symbol: str, image_url: str, market_cap: float):
+    """Start milestone tracking from the market cap at publication time."""
+    pool = await _get_pool()
+    now = datetime.now().isoformat()
+    await pool.execute(
+        """
+        INSERT INTO tracked_coins (
+            ca, name, symbol, image_url, baseline_market_cap,
+            last_market_cap, started_at, active
+        ) VALUES ($1, $2, $3, $4, $5, $5, $6, TRUE)
+        ON CONFLICT (ca) DO UPDATE SET
+            name = EXCLUDED.name,
+            symbol = EXCLUDED.symbol,
+            image_url = EXCLUDED.image_url,
+            baseline_market_cap = EXCLUDED.baseline_market_cap,
+            last_market_cap = EXCLUDED.last_market_cap,
+            started_at = EXCLUDED.started_at,
+            active = TRUE,
+            milestone_2x_sent = FALSE,
+            milestone_3x_sent = FALSE,
+            milestone_5x_sent = FALSE,
+            milestone_10x_sent = FALSE
+        """,
+        ca, name, symbol, image_url, market_cap, now
+    )
+
+
+async def get_tracked_coins() -> List[Dict]:
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        "SELECT * FROM tracked_coins WHERE active = TRUE ORDER BY started_at"
+    )
+    return [dict(row) for row in rows]
+
+
+async def mark_coin_milestone(ca: str, multiplier: int, market_cap: float):
+    pool = await _get_pool()
+    columns = {2: "milestone_2x_sent", 3: "milestone_3x_sent",
+               5: "milestone_5x_sent", 10: "milestone_10x_sent"}
+    column = columns.get(multiplier)
+    if not column:
+        raise ValueError("Unsupported milestone multiplier")
+    await pool.execute(
+        f"UPDATE tracked_coins SET {column} = TRUE, last_market_cap = $1 WHERE ca = $2",
+        market_cap, ca
+    )
+
+
+async def update_coin_market_cap(ca: str, market_cap: float):
+    pool = await _get_pool()
+    await pool.execute(
+        "UPDATE tracked_coins SET last_market_cap = $1 WHERE ca = $2",
+        market_cap, ca
+    )
