@@ -14,7 +14,8 @@ from config import BOT_TOKEN, ADMIN_IDS, WALLET_ADDRESS, CALLOUTS, TRENDING, MOV
 from database import (
     init_db, close_db, create_order, update_order_status, get_order, get_user_orders,
     get_orders_by_status, get_stats, register_user, get_bot_users,
-    add_trending_token, update_trending_token, delete_trending_token, get_trending_tokens
+    add_trending_token, update_trending_token, delete_trending_token, get_trending_tokens,
+    add_tracked_coin, get_tracked_coins, mark_coin_milestone, update_coin_market_cap
 )
 from payment import verify_solana_payment
 
@@ -209,6 +210,7 @@ async def scan_token(ca: str) -> dict:
                     "ca": ca,
                     "price": f"${float(best_pair.get('priceUsd', 0)):.8f}" if best_pair.get("priceUsd") else "N/A",
                     "market_cap": format_number(best_pair.get("marketCap") or best_pair.get("fdv") or 0),
+                    "market_cap_value": float(best_pair.get("marketCap") or best_pair.get("fdv") or 0),
                     "liquidity": format_number(best_pair.get("liquidity", {}).get("usd", 0)),
                     "volume_1h": format_number(best_pair.get("volume", {}).get("h1", 0)),
                     "buys_1h": int(best_pair.get("txns", {}).get("h1", {}).get("buys", 0) or 0),
@@ -813,7 +815,10 @@ async def cmd_trendingpost(message: Message, state: FSMContext):
     await state.update_data(
         pending_trending_post=post,
         pending_trending_ca=ca,
-        pending_trending_image=image_url
+        pending_trending_image=image_url,
+        pending_trending_name=token['name'],
+        pending_trending_symbol=token['symbol'],
+        pending_trending_market_cap=token['market_cap_value']
     )
     await status.delete()
     review_text = (
@@ -851,6 +856,9 @@ async def publish_trendingpost(callback: CallbackQuery, state: FSMContext):
     post = data.get("pending_trending_post")
     ca = data.get("pending_trending_ca")
     image_url = data.get("pending_trending_image")
+    token_name = data.get("pending_trending_name")
+    token_symbol = data.get("pending_trending_symbol")
+    baseline_market_cap = data.get("pending_trending_market_cap")
     if not post or not ca:
         await callback.answer("This preview has expired. Generate it again.", show_alert=True)
         return
@@ -860,6 +868,11 @@ async def publish_trendingpost(callback: CallbackQuery, state: FSMContext):
 
     await callback.answer("Publishing logo announcement...")
     sent = await notify_all_users(post, photo_url=image_url)
+    if not baseline_market_cap or baseline_market_cap <= 0:
+        await callback.message.answer("⚠️ Announcement sent, but tracking could not start: no usable market cap.")
+    else:
+        await add_tracked_coin(ca, token_name, token_symbol, image_url, baseline_market_cap)
+        logger.info("Started milestone tracking for %s (%s) from market cap %s", token_name, ca, baseline_market_cap)
     await state.update_data(
         pending_trending_post=None,
         pending_trending_ca=None,
@@ -978,12 +991,59 @@ async def cmd_trendingremove(message: Message):
 
 # -------------------- Main --------------------
 
+
+async def monitor_trending_coins():
+    """Poll published trending coins and announce each milestone once."""
+    milestones = (2, 3, 5, 10)
+    while True:
+        try:
+            tracked = await get_tracked_coins()
+            for coin in tracked:
+                try:
+                    latest = await scan_token(coin["ca"])
+                    current = latest.get("market_cap_value") if latest.get("success") else None
+                    if not current or current <= 0:
+                        continue
+                    baseline = float(coin["baseline_market_cap"])
+                    if baseline <= 0:
+                        continue
+                    await update_coin_market_cap(coin["ca"], current)
+                    for multiple in milestones:
+                        sent_flag = coin.get(f"milestone_{multiple}x_sent", False)
+                        if sent_flag or current < baseline * multiple:
+                            continue
+                        message = (
+                            f"📈 <b>{escape(coin['name'])} ($" + escape(coin["symbol"]) + ") "
+                            f"is up {multiple}X 📈</b>\n"
+                            "from ⚡ <b>Entry Signal</b>\n\n"
+                            f"{format_number(baseline)} → {format_number(current)}\n\n"
+                            f"📄 CA: <code>{escape(coin['ca'])}</code>\n"
+                            "📊 <a href=\"https://dexscreener.com/solana/"
+                            + escape(coin["ca"]) + "\">View Chart</a>"
+                        )
+                        await notify_all_users(message, photo_url=coin["image_url"])
+                        await mark_coin_milestone(coin["ca"], multiple, current)
+                        logger.info("Milestone %sx reached for %s: %s -> %s",
+                                    multiple, coin["ca"], baseline, current)
+                except Exception:
+                    logger.exception("Milestone tracking failed for %s", coin.get("ca"))
+        except Exception:
+            logger.exception("Trending coin monitor cycle failed")
+        await asyncio.sleep(90)
+
+
 async def main():
     await init_db()
     logger.info("PostgreSQL database initialized. Bot starting...")
+    monitor_task = asyncio.create_task(monitor_trending_coins())
     try:
         await dp.start_polling(bot)
     finally:
+        monitor_task.cancel()
+        try:
+            await monitor_task
+        except asyncio.CancelledError:
+            pass
         await close_db()
         await bot.session.close()
 
