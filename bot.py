@@ -746,25 +746,25 @@ async def cmd_trendingpost(message: Message, state: FSMContext):
     pump_url = f"https://pump.fun/coin/{ca}"
     chart_url = f"https://dexscreener.com/solana/{ca}"
     post = (
-        "🚨 <b>NEW PUMP.FUN TRENDING</b>\\n"
-        f"🪙 <b>{escape(token['name'])} (${escape(token['symbol'])})</b>\\n"
-        f"⏱ Age: {age}\\n\\n"
-        "📊 <b>Stats</b>\\n"
-        f"💎 Market Cap: {escape(token['market_cap'])}\\n"
-        f"💧 Liquidity: {escape(token['liquidity'])}\\n"
-        f"📊 Volume (1H): {escape(token['volume_1h'])}\\n"
-        f"🛒 Buys (1H): {token['buys_1h']}  |  Sells: {token['sells_1h']}\\n\\n"
-        f"📄 <b>CA:</b> <code>{escape(ca)}</code>\\n"
+        "🚨 <b>NEW PUMP.FUN TRENDING</b>\n"
+        f"🪙 <b>{escape(token['name'])} (${escape(token['symbol'])})</b>\n"
+        f"⏱ Age: {age}\n\n"
+        "📊 <b>Stats</b>\n"
+        f"💎 Market Cap: {escape(token['market_cap'])}\n"
+        f"💧 Liquidity: {escape(token['liquidity'])}\n"
+        f"📊 Volume (1H): {escape(token['volume_1h'])}\n"
+        f"🛒 Buys (1H): {token['buys_1h']}  |  Sells: {token['sells_1h']}\n\n"
+        f"📄 <b>CA:</b> <code>{escape(ca)}</code>\n"
         f"🚀 <a href=\"{pump_url}\">Buy on Pump.fun</a>  |  "
-        f"📈 <a href=\"{chart_url}\">View Chart</a>\\n"
+        f"📈 <a href=\"{chart_url}\">View Chart</a>\n"
         "⚠️ DYOR. Trending visibility is not investment advice."
     )
 
     await state.update_data(pending_trending_post=post, pending_trending_ca=ca)
     await status.delete()
     await message.answer(
-        "👀 <b>Review your trending announcement below.</b>\\n"
-        "Nothing will be sent to users until you approve it.\\n\\n"
+        "👀 <b>Review your trending announcement below.</b>\n"
+        "Nothing will be sent to users until you approve it.\n\n"
         + post,
         reply_markup=trending_post_review_kb(),
         parse_mode="HTML",
@@ -790,7 +790,7 @@ async def publish_trendingpost(callback: CallbackQuery, state: FSMContext):
     await state.update_data(pending_trending_post=None, pending_trending_ca=None)
     await callback.message.edit_reply_markup(reply_markup=None)
     await callback.message.answer(
-        "✅ <b>Trending announcement published.</b>\\n"
+        "✅ <b>Trending announcement published.</b>\n"
         f"Notifications delivered: <b>{sent}</b> users.",
         parse_mode="HTML"
     )
