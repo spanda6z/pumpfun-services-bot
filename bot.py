@@ -262,10 +262,10 @@ async def cmd_start(message: Message, state: FSMContext):
     await register_user(user.id, user.username, user.first_name)
     username = f"@{escape(user.username)}" if user.username else "Not set"
     await notify_admins(
-        "🆕 <b>New Bot Start</b>\\n\\n"
-        f"<b>Name:</b> {escape(user.full_name)}\\n"
-        f"<b>Username:</b> {username}\\n"
-        f"<b>User ID:</b> <code>{user.id}</code>\\n"
+        "🆕 <b>New Bot Start</b>\n\n"
+        f"<b>Name:</b> {escape(user.full_name)}\n"
+        f"<b>Username:</b> {username}\n"
+        f"<b>User ID:</b> <code>{user.id}</code>\n"
         f"<b>Time:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
     )
 
@@ -294,20 +294,20 @@ async def show_callouts(callback: CallbackQuery):
 async def show_trending(callback: CallbackQuery):
     tokens = await get_trending_tokens()
     text = (
-        "📈 <b>Pump.fun Trending</b>\\n\\n"
-        "Get your token ranked on the official Trending board.\\n"
+        "📈 <b>Pump.fun Trending</b>\n\n"
+        "Get your token ranked on the official Trending board.\n"
         "Higher position + longer duration = much more exposure."
     )
     if tokens:
-        text += "\\n\\n🔥 <b>Currently Trending</b>\\n"
+        text += "\n\n🔥 <b>Currently Trending</b>\n"
         for token in tokens[:10]:
             token_line = f"• <b>{escape(token['name'])}</b> (${escape(token['symbol'])})"
             if token.get("link"):
                 token_line += f' — <a href="{escape(token["link"], quote=True)}">View</a>'
-            text += token_line + "\\n"
+            text += token_line + "\n"
     else:
-        text += "\\n\\nNo tokens featured right now."
-    text += "\\nSelect your package:"
+        text += "\n\nNo tokens featured right now."
+    text += "\nSelect your package:"
     await callback.message.delete()
     await send_banner_and_text(callback.message, BANNER_TRENDING, text, trending_kb())
     await callback.answer()
@@ -716,11 +716,11 @@ async def cmd_trendinglist(message: Message):
     lines = ["📈 <b>Current Trending Tokens</b>"]
     for token in tokens:
         lines.append(
-            f"\\n<b>#{token['id']} — {escape(token['name'])} (${escape(token['symbol'])})</b>\\n"
+            f"\n<b>#{token['id']} — {escape(token['name'])} (${escape(token['symbol'])})</b>\n"
             f"CA: <code>{escape(token['ca'])}</code>"
-            + (f"\\nLink: {escape(token['link'])}" if token.get("link") else "")
+            + (f"\nLink: {escape(token['link'])}" if token.get("link") else "")
         )
-    await message.answer("\\n".join(lines), parse_mode="HTML", disable_web_page_preview=True)
+    await message.answer("\n".join(lines), parse_mode="HTML", disable_web_page_preview=True)
 
 
 @dp.message(Command("trendingadd"))
@@ -730,16 +730,16 @@ async def cmd_trendingadd(message: Message):
     raw = message.text.partition(" ")[2].strip()
     parts = [part.strip() for part in raw.split("|")]
     if len(parts) not in (3, 4) or any(not part for part in parts[:3]):
-        await message.answer("Usage:\\n/trendingadd Name | SYMBOL | ContractAddress | Link(optional)")
+        await message.answer("Usage:\n/trendingadd Name | SYMBOL | ContractAddress | Link(optional)")
         return
     name, symbol, ca = parts[:3]
     link = parts[3] if len(parts) == 4 else ""
     token_id = await add_trending_token(name, symbol, ca, link)
     sent = await notify_all_users(
-        "🔥 <b>New Trending Token Added!</b>\\n\\n"
-        f"<b>{escape(name)} (${escape(symbol)})</b>\\n"
+        "🔥 <b>New Trending Token Added!</b>\n\n"
+        f"<b>{escape(name)} (${escape(symbol)})</b>\n"
         f"CA: <code>{escape(ca)}</code>"
-        + (f'\\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
+        + (f'\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
     )
     await message.answer(f"✅ Added token #{token_id}. Notification sent to {sent} users.")
 
@@ -751,7 +751,7 @@ async def cmd_trendingedit(message: Message):
     raw = message.text.partition(" ")[2].strip()
     parts = [part.strip() for part in raw.split("|")]
     if len(parts) not in (4, 5) or not parts[0].isdigit() or any(not part for part in parts[1:4]):
-        await message.answer("Usage:\\n/trendingedit ID | Name | SYMBOL | ContractAddress | Link(optional)")
+        await message.answer("Usage:\n/trendingedit ID | Name | SYMBOL | ContractAddress | Link(optional)")
         return
     token_id = int(parts[0])
     name, symbol, ca = parts[1:4]
@@ -760,10 +760,10 @@ async def cmd_trendingedit(message: Message):
         await message.answer("Token ID not found.")
         return
     sent = await notify_all_users(
-        "🔔 <b>Trending Token Updated</b>\\n\\n"
-        f"<b>{escape(name)} (${escape(symbol)})</b>\\n"
+        "🔔 <b>Trending Token Updated</b>\n\n"
+        f"<b>{escape(name)} (${escape(symbol)})</b>\n"
         f"CA: <code>{escape(ca)}</code>"
-        + (f'\\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
+        + (f'\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
     )
     await message.answer(f"✅ Updated token #{token_id}. Notification sent to {sent} users.")
 
@@ -784,7 +784,7 @@ async def cmd_trendingremove(message: Message):
         return
     await delete_trending_token(token_id)
     sent = await notify_all_users(
-        "➖ <b>Trending Token Removed</b>\\n\\n"
+        "➖ <b>Trending Token Removed</b>\n\n"
         f"<b>{escape(token['name'])} (${escape(token['symbol'])})</b> is no longer featured."
     )
     await message.answer(f"✅ Removed token #{token_id}. Notification sent to {sent} users.")
