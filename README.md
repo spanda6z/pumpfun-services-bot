@@ -1,38 +1,60 @@
-# Pumpfun Boost Bot
+# Pumpfun Boost Bot — Professional Version
 
-Professional Telegram bot for selling Pump.fun visibility services (Callouts, Trending, Movers).
+Full-featured Telegram bot for selling Pump.fun Callouts, Trending & Movers services.
 
 ## Features
 
+### User Side
 - Clean multi-button menus
-- Real-time **CA Scanner** using DexScreener API
-- Step-by-step flow with skip options
-- Full order summary before payment
-- Admin notifications with complete token details
-- Unique Order IDs
+- Real-time CA scanning (DexScreener)
+- Step-by-step flow with Skip options
+- Order Summary before payment
+- Real Solana payment verification
+- `/myorders` command + button
 
-## Flow
+### Admin Side
+- `/pending` — show paid orders waiting for delivery
+- `/complete ORDER_ID` — mark order as completed + notify user
+- `/stats` — revenue & order statistics
+- `/order ORDER_ID` — view full order details
+- Automatic admin notifications
 
-1. Select service & package
-2. Paste Contract Address (CA)
-3. Bot scans token live → shows Name, Symbol, Price, Market Cap, Liquidity
-4. User confirms token
-5. Ask Telegram → Skip available
-6. Ask Twitter → Skip available
-7. Ask Website → Skip available
-8. Final Order Summary + Continue button
-9. Payment screen
+### Technical
+- SQLite database for all orders
+- Order statuses: pending_payment → paid → completed / cancelled
+- Helius API support (recommended) + public RPC fallback
+- Clean modular code
 
 ## Setup
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env
-# Edit .env with BOT_TOKEN, ADMIN_IDS, WALLET_ADDRESS
+```
+
+Edit `.env`:
+```
+BOT_TOKEN=...
+ADMIN_IDS=123456789,987654321
+WALLET_ADDRESS=YourSolanaWallet
+HELIUS_API_KEY=optional_but_recommended
+```
+
+Run:
+```bash
 python bot.py
 ```
 
+## Admin Commands
+
+| Command | Description |
+|--------|-------------|
+| `/pending` | Show paid orders |
+| `/complete PF-xxxxxx` | Mark order completed |
+| `/stats` | Show statistics |
+| `/order PF-xxxxxx` | View order details |
+
 ## Notes
 
-- Token scanning uses free DexScreener API (no key required)
-- Payment verification is still a placeholder (ready for Solana RPC integration)
+- For best payment verification, add a free Helius API key (https://helius.dev)
+- Database file `orders.db` is created automatically
