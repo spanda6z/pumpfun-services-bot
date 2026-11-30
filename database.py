@@ -29,7 +29,79 @@ async def init_db():
                 completed_at TEXT
             )
         """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS bot_users (
+                user_id INTEGER PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                started_at TEXT
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS trending_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                ca TEXT NOT NULL,
+                link TEXT DEFAULT '',
+                created_at TEXT,
+                updated_at TEXT
+            )
+        """)
         await db.commit()
+
+
+async def register_user(user_id: int, username: str = None, first_name: str = None):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            INSERT INTO bot_users (user_id, username, first_name, started_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET username = excluded.username,
+                first_name = excluded.first_name
+        """, (user_id, username, first_name, datetime.now().isoformat()))
+        await db.commit()
+
+
+async def get_bot_users() -> List[Dict]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT * FROM bot_users") as cursor:
+            return [dict(row) for row in await cursor.fetchall()]
+
+
+async def add_trending_token(name: str, symbol: str, ca: str, link: str = "") -> int:
+    now = datetime.now().isoformat()
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("""
+            INSERT INTO trending_tokens (name, symbol, ca, link, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (name, symbol, ca, link, now, now))
+        await db.commit()
+        return cursor.lastrowid
+
+
+async def update_trending_token(token_id: int, name: str, symbol: str, ca: str, link: str = "") -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("""
+            UPDATE trending_tokens SET name = ?, symbol = ?, ca = ?, link = ?, updated_at = ?
+            WHERE id = ?
+        """, (name, symbol, ca, link, datetime.now().isoformat(), token_id))
+        await db.commit()
+        return cursor.rowcount
+
+
+async def delete_trending_token(token_id: int) -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("DELETE FROM trending_tokens WHERE id = ?", (token_id,))
+        await db.commit()
+        return cursor.rowcount
+
+
+async def get_trending_tokens() -> List[Dict]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT * FROM trending_tokens ORDER BY id DESC") as cursor:
+            return [dict(row) for row in await cursor.fetchall()]
 
 
 async def create_order(data: dict) -> str:
