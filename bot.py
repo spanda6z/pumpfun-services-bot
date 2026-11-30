@@ -235,28 +235,17 @@ async def send_banner_and_text(message: Message, banner_url: str, text: str, rep
 
 # -------------------- User Handlers --------------------
 
-WELCOME_TEXT = """🚀 <b>Welcome to Pumpfun Boost</b>
+WELCOME_TEXT = """🚀 <b>Welcome to Pumpfun Boost!</b>
 
-The professional way to get real visibility for your token on <b>Pump.fun</b>.
+Boost your token’s visibility on <b>Pump.fun</b> and reach more traders.
 
-We help you appear on the most important boards so more traders see and buy your coin.
+📢 <b>Callouts</b> — Get discovered in the Callouts feed.
+📈 <b>Trending</b> — Gain exposure on the Top 3 / 6 / 12 boards.
+🔥 <b>Movers</b> — Reach traders watching market momentum.
 
-<b>Our Services:</b>
+✅ Fast delivery  •  🔒 Secure payment verification
 
-📢 <b>Callouts</b>
-Push your token into the Callouts feed so thousands of users notice it instantly.
-
-📈 <b>Trending</b>
-Get ranked on the official Trending board (Top 3 / Top 6 / Top 12) for maximum exposure.
-
-🔥 <b>Movers</b>
-Appear on the Movers list and catch short-term momentum traders.
-
-✅ Fast delivery
-✅ Real results
-✅ Secure payment verification
-
-Select a service below to get started:"""
+Choose a service to get started:"""
 
 
 @dp.message(CommandStart())
