@@ -18,6 +18,7 @@ Full-featured Telegram bot for selling Pump.fun Callouts, Trending & Movers serv
 - `/stats` — revenue & order statistics
 - `/order ORDER_ID` — view full order details
 - Automatic admin notifications
+- Admin-managed trending token list with subscriber notifications on add, edit, and removal
 
 ### Technical
 - SQLite database for all orders
@@ -53,6 +54,10 @@ python bot.py
 | `/complete PF-xxxxxx` | Mark order completed |
 | `/stats` | Show statistics |
 | `/order PF-xxxxxx` | View order details |
+| `/trendinglist` | List featured tokens |
+| `/trendingadd Name | SYMBOL | CA | Link` | Add a token and notify users |
+| `/trendingedit ID | Name | SYMBOL | CA | Link` | Edit a token and notify users |
+| `/trendingremove ID` | Remove a token and notify users |
 
 ## Notes
 
