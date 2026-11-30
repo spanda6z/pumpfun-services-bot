@@ -37,6 +37,14 @@ async def init_db():
                 started_at TEXT
             )
         """)
+        # Recover users from historical orders created before bot_users tracking existed.
+        # This cannot recover users who never placed an order or whose old database was lost.
+        await db.execute("""
+            INSERT OR IGNORE INTO bot_users (user_id, username, first_name, started_at)
+            SELECT user_id, username, NULL, COALESCE(created_at, ?)
+            FROM orders
+            WHERE user_id IS NOT NULL
+        """, (datetime.now().isoformat(),))
         await db.execute("""
             CREATE TABLE IF NOT EXISTS trending_tokens (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
