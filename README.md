@@ -2,37 +2,37 @@
 
 Professional Telegram bot for selling Pump.fun visibility services (Callouts, Trending, Movers).
 
-## New Improved Flow
-
-1. User selects service & package
-2. Bot asks for **Contract Address (CA)** only
-3. Bot scans the CA and shows token info (Name, Symbol, Market Cap...)
-4. User confirms the token
-5. Bot asks for Telegram → Skip available
-6. Bot asks for Twitter → Skip available
-7. Bot asks for Website → Skip available
-8. Final Order Summary with all details + Continue button
-9. Payment screen
-
 ## Features
 
-- Step-by-step clean flow
-- CA scanning (placeholder ready for real API)
-- Skip options for socials
+- Clean multi-button menus
+- Real-time **CA Scanner** using DexScreener API
+- Step-by-step flow with skip options
 - Full order summary before payment
 - Admin notifications with complete token details
 - Unique Order IDs
+
+## Flow
+
+1. Select service & package
+2. Paste Contract Address (CA)
+3. Bot scans token live → shows Name, Symbol, Price, Market Cap, Liquidity
+4. User confirms token
+5. Ask Telegram → Skip available
+6. Ask Twitter → Skip available
+7. Ask Website → Skip available
+8. Final Order Summary + Continue button
+9. Payment screen
 
 ## Setup
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env
-# Edit .env with your BOT_TOKEN, ADMIN_IDS, WALLET_ADDRESS
+# Edit .env with BOT_TOKEN, ADMIN_IDS, WALLET_ADDRESS
 python bot.py
 ```
 
-## Important
+## Notes
 
-The `scan_token()` function is currently a placeholder.  
-Replace it with a real API (Birdeye, DexScreener, Helius, or pump.fun) for production use.
+- Token scanning uses free DexScreener API (no key required)
+- Payment verification is still a placeholder (ready for Solana RPC integration)

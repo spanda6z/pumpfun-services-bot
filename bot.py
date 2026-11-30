@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import datetime
+import aiohttp
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
@@ -153,7 +154,7 @@ def get_package(callback_data: str):
 async def notify_admins(text: str):
     for admin_id in ADMIN_IDS:
         try:
-            await bot.send_message(admin_id, text, parse_mode="Markdown")
+            await bot.send_message(admin_id, text, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Failed to notify admin {admin_id}: {e}")
 
@@ -162,20 +163,70 @@ def generate_order_id() -> str:
     return f"PF-{datetime.now().strftime('%H%M%S')}"
 
 
+def format_number(num):
+    try:
+        num = float(num)
+        if num >= 1_000_000:
+            return f"${num/1_000_000:.2f}M"
+        elif num >= 1_000:
+            return f"${num/1_000:.2f}K"
+        else:
+            return f"${num:.4f}"
+    except:
+        return "N/A"
+
+
 async def scan_token(ca: str) -> dict:
     """
-    Placeholder for real token scanner.
-    Replace this with real API (Birdeye, DexScreener, Helius, or pump.fun API).
+    Real token scanner using DexScreener API (free, no key required)
     """
-    # Simulated response for demo
-    return {
-        "name": "Scanned Token",
-        "symbol": "TOKEN",
-        "ca": ca,
-        "market_cap": "N/A",
-        "price": "N/A",
-        "success": True
-    }
+    url = f"https://api.dexscreener.com/latest/dex/tokens/{ca}"
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, timeout=10) as response:
+                if response.status != 200:
+                    return {"success": False}
+
+                data = await response.json()
+                pairs = data.get("pairs")
+
+                if not pairs or len(pairs) == 0:
+                    return {"success": False}
+
+                # Prefer Solana pairs and highest liquidity
+                solana_pairs = [p for p in pairs if p.get("chainId") == "solana"]
+                if not solana_pairs:
+                    solana_pairs = pairs
+
+                # Sort by liquidity
+                best_pair = max(
+                    solana_pairs,
+                    key=lambda x: float(x.get("liquidity", {}).get("usd", 0) or 0)
+                )
+
+                base_token = best_pair.get("baseToken", {})
+                name = base_token.get("name", "Unknown")
+                symbol = base_token.get("symbol", "???")
+                price_usd = best_pair.get("priceUsd", "N/A")
+                market_cap = best_pair.get("marketCap") or best_pair.get("fdv") or 0
+                liquidity = best_pair.get("liquidity", {}).get("usd", 0)
+
+                return {
+                    "success": True,
+                    "name": name,
+                    "symbol": symbol,
+                    "ca": ca,
+                    "price": f"${float(price_usd):.8f}" if price_usd not in ["N/A", None] else "N/A",
+                    "market_cap": format_number(market_cap),
+                    "liquidity": format_number(liquidity),
+                    "dex": best_pair.get("dexId", "Unknown"),
+                    "pair_url": best_pair.get("url", "")
+                }
+
+    except Exception as e:
+        logger.error(f"Error scanning token {ca}: {e}")
+        return {"success": False}
 
 
 # -------------------- Handlers --------------------
@@ -273,17 +324,17 @@ async def select_package(callback: CallbackQuery, state: FSMContext):
 async def process_ca(message: Message, state: FSMContext):
     ca = message.text.strip()
 
-    # Basic validation
+    # Basic Solana address validation
     if len(ca) < 32 or len(ca) > 50:
         await message.answer("❌ Invalid Contract Address. Please send a valid Solana CA.")
         return
 
-    await message.answer("🔍 Scanning token...")
+    scanning_msg = await message.answer("🔍 Scanning token on DexScreener...")
 
     token_info = await scan_token(ca)
 
     if not token_info.get("success"):
-        await message.answer("❌ Could not find this token. Please check the CA and try again.")
+        await scanning_msg.edit_text("❌ Could not find this token. Please check the CA and try again.")
         return
 
     await state.update_data(
@@ -291,19 +342,23 @@ async def process_ca(message: Message, state: FSMContext):
         token_name=token_info.get("name", "Unknown"),
         token_symbol=token_info.get("symbol", "???"),
         market_cap=token_info.get("market_cap", "N/A"),
-        price_usd=token_info.get("price", "N/A")
+        price_usd=token_info.get("price", "N/A"),
+        liquidity=token_info.get("liquidity", "N/A"),
+        dex=token_info.get("dex", "N/A")
     )
 
     text = (
-        f"🔍 Token Found\n\n"
+        f"🔍 <b>Token Found</b>\n\n"
         f"Name: <b>{token_info.get('name')}</b>\n"
         f"Symbol: <b>{token_info.get('symbol')}</b>\n"
         f"CA: <code>{ca}</code>\n"
+        f"Price: {token_info.get('price')}\n"
         f"Market Cap: {token_info.get('market_cap')}\n"
-        f"Price: {token_info.get('price')}\n\n"
+        f"Liquidity: {token_info.get('liquidity')}\n"
+        f"DEX: {token_info.get('dex')}\n\n"
         f"Is this the correct token?"
     )
-    await message.answer(text, reply_markup=confirm_token_kb(), parse_mode="HTML")
+    await scanning_msg.edit_text(text, reply_markup=confirm_token_kb(), parse_mode="HTML")
     await state.set_state(OrderStates.confirm_token)
 
 
@@ -403,7 +458,9 @@ async def show_final_summary(message_or_msg, state: FSMContext, edit: bool = Fal
         f"<b>Token Details:</b>\n"
         f"• Name: {data.get('token_name')} ({data.get('token_symbol')})\n"
         f"• CA: <code>{data.get('ca')}</code>\n"
+        f"• Price: {data.get('price_usd')}\n"
         f"• Market Cap: {data.get('market_cap')}\n"
+        f"• Liquidity: {data.get('liquidity')}\n"
         f"• Telegram: {data.get('telegram')}\n"
         f"• Twitter: {data.get('twitter')}\n"
         f"• Website: {data.get('website')}\n\n"
@@ -443,6 +500,7 @@ async def continue_to_payment(callback: CallbackQuery, state: FSMContext):
         f"Order ID: #{data.get('order_id')}\n\n"
         f"Token: {data.get('token_name')} ({data.get('token_symbol')})\n"
         f"CA: <code>{data.get('ca')}</code>\n"
+        f"Market Cap: {data.get('market_cap')}\n"
         f"Telegram: {data.get('telegram')}\n"
         f"Twitter: {data.get('twitter')}\n"
         f"Website: {data.get('website')}"
@@ -469,7 +527,7 @@ async def process_tx(message: Message, state: FSMContext):
         "⏳ Payment received!\n\nWe are verifying your transaction...\nThis usually takes less than 1 minute."
     )
 
-    # Placeholder verification
+    # Placeholder verification - replace with real Solana RPC later
     is_valid = len(tx_hash) > 20
 
     if is_valid:
