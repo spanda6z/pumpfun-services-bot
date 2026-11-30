@@ -59,6 +59,7 @@ python bot.py
 | `/trendingedit ID | Name \| SYMBOL \| CA \| Link` | Edit a token and notify users |
 | `/trendingremove ID` | Remove a token and notify users |
 | `/trendingpost CONTRACT_ADDRESS` | Fetch live DexScreener stats, format a trending post, and notify all registered bot users |
+| `/usercount` | Show registered users and broadcast delivery statistics (admin) |
 
 ## Notes
 
