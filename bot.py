@@ -707,23 +707,27 @@ async def cmd_order(message: Message):
 notification_stats = {"sent": 0, "failed": 0}
 
 
-async def notify_all_users(text: str, photo_url: str):
-    """Send logo-bearing announcements only; never downgrade to text-only."""
-    if not photo_url:
-        raise ValueError("A token logo is required before broadcasting.")
+async def notify_all_users(text: str, photo_url: str = None):
+    """Broadcast with a photo when supplied; token milestone posts always supply their logo."""
     users = await get_bot_users()
     sent = 0
     failed = 0
     for user in users:
         user_id = user["user_id"]
         try:
-            await bot.send_photo(
-                user_id, photo=photo_url, caption=text, parse_mode="HTML"
-            )
+            if photo_url:
+                await bot.send_photo(
+                    user_id, photo=photo_url, caption=text, parse_mode="HTML"
+                )
+            else:
+                await bot.send_message(
+                    user_id, text, parse_mode="HTML",
+                    disable_web_page_preview=True
+                )
             sent += 1
         except Exception as e:
             failed += 1
-            logger.warning("Logo announcement failed for user %s: %s", user_id, e)
+            logger.warning("Announcement delivery failed for user %s: %s", user_id, e)
 
     notification_stats["sent"] += sent
     notification_stats["failed"] += failed
