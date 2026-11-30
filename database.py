@@ -1,20 +1,144 @@
-import aiosqlite
+import os
 from datetime import datetime
 from typing import Optional, List, Dict
 
-DB_PATH = "orders.db"
+import aiosqlite
+import asyncpg
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+LEGACY_SQLITE_PATH = os.getenv("LEGACY_SQLITE_PATH", "orders.db")
+_pool: Optional[asyncpg.Pool] = None
+
+
+async def _get_pool() -> asyncpg.Pool:
+    if _pool is None:
+        raise RuntimeError("Database pool is not initialized. Call init_db() first.")
+    return _pool
+
+
+async def _import_legacy_sqlite(pool: asyncpg.Pool) -> int:
+    """Import an old local orders.db if it is present; safe to run on every startup."""
+    if not os.path.isfile(LEGACY_SQLITE_PATH):
+        return 0
+
+    imported = 0
+    async with aiosqlite.connect(LEGACY_SQLITE_PATH) as legacy:
+        legacy.row_factory = aiosqlite.Row
+        async with legacy.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ) as cursor:
+            tables = {row["name"] for row in await cursor.fetchall()}
+
+        async with pool.acquire() as conn:
+            if "orders" in tables:
+                async with legacy.execute("SELECT * FROM orders") as cursor:
+                    rows = await cursor.fetchall()
+                for row in rows:
+                    data = dict(row)
+                    await conn.execute(
+                        """
+                        INSERT INTO orders (
+                            order_id, user_id, username, package_name, price, ca,
+                            token_name, token_symbol, market_cap, telegram, twitter,
+                            website, tx_hash, status, created_at, paid_at, completed_at
+                        ) VALUES (
+                            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                            $13, $14, $15, $16, $17
+                        ) ON CONFLICT (order_id) DO NOTHING
+                        """,
+                        data.get("order_id"), data.get("user_id"), data.get("username"),
+                        data.get("package_name"), data.get("price"), data.get("ca"),
+                        data.get("token_name"), data.get("token_symbol"), data.get("market_cap"),
+                        data.get("telegram"), data.get("twitter"), data.get("website"),
+                        data.get("tx_hash"), data.get("status") or "pending_payment",
+                        data.get("created_at"), data.get("paid_at"), data.get("completed_at")
+                    )
+                    imported += 1
+
+            if "bot_users" in tables:
+                async with legacy.execute("SELECT * FROM bot_users") as cursor:
+                    rows = await cursor.fetchall()
+                for row in rows:
+                    data = dict(row)
+                    await conn.execute(
+                        """
+                        INSERT INTO bot_users (user_id, username, first_name, started_at)
+                        VALUES ($1, $2, $3, $4)
+                        ON CONFLICT (user_id) DO UPDATE SET
+                            username = COALESCE(EXCLUDED.username, bot_users.username),
+                            first_name = COALESCE(EXCLUDED.first_name, bot_users.first_name)
+                        """,
+                        data.get("user_id"), data.get("username"),
+                        data.get("first_name"), data.get("started_at")
+                    )
+
+            if "trending_tokens" in tables:
+                async with legacy.execute("SELECT * FROM trending_tokens") as cursor:
+                    rows = await cursor.fetchall()
+                for row in rows:
+                    data = dict(row)
+                    await conn.execute(
+                        """
+                        INSERT INTO trending_tokens (id, name, symbol, ca, link, created_at, updated_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7)
+                        ON CONFLICT (id) DO NOTHING
+                        """,
+                        data.get("id"), data.get("name"), data.get("symbol"),
+                        data.get("ca"), data.get("link") or "",
+                        data.get("created_at"), data.get("updated_at")
+                    )
+                await conn.execute(
+                    """
+                    SELECT setval(
+                        pg_get_serial_sequence('trending_tokens', 'id'),
+                        COALESCE((SELECT MAX(id) FROM trending_tokens), 1),
+                        EXISTS(SELECT 1 FROM trending_tokens)
+                    )
+                    """
+                )
+
+            # Recover users from orders too, including databases created before user tracking.
+            await conn.execute(
+                """
+                INSERT INTO bot_users (user_id, username, first_name, started_at)
+                SELECT DISTINCT user_id, username, NULL, COALESCE(created_at, $1)
+                FROM orders
+                WHERE user_id IS NOT NULL
+                ON CONFLICT (user_id) DO NOTHING
+                """,
+                datetime.now().isoformat()
+            )
+    return imported
 
 
 async def init_db():
-    async with aiosqlite.connect(DB_PATH) as db:
+    global _pool
+    if not DATABASE_URL:
+        raise RuntimeError(
+            "DATABASE_URL is missing. Set it to the Railway Postgres DATABASE_URL reference."
+        )
+
+    dsn = DATABASE_URL
+    if dsn.startswith("postgres://"):
+        dsn = "postgresql://" + dsn[len("postgres://"):]
+
+    if _pool is None:
+        _pool = await asyncpg.create_pool(
+            dsn=dsn,
+            min_size=1,
+            max_size=5,
+            command_timeout=60
+        )
+
+    async with _pool.acquire() as db:
         await db.execute("""
             CREATE TABLE IF NOT EXISTS orders (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 order_id TEXT UNIQUE,
-                user_id INTEGER,
+                user_id BIGINT,
                 username TEXT,
                 package_name TEXT,
-                price REAL,
+                price DOUBLE PRECISION,
                 ca TEXT,
                 token_name TEXT,
                 token_symbol TEXT,
@@ -31,23 +155,15 @@ async def init_db():
         """)
         await db.execute("""
             CREATE TABLE IF NOT EXISTS bot_users (
-                user_id INTEGER PRIMARY KEY,
+                user_id BIGINT PRIMARY KEY,
                 username TEXT,
                 first_name TEXT,
                 started_at TEXT
             )
         """)
-        # Recover users from historical orders created before bot_users tracking existed.
-        # This cannot recover users who never placed an order or whose old database was lost.
-        await db.execute("""
-            INSERT OR IGNORE INTO bot_users (user_id, username, first_name, started_at)
-            SELECT user_id, username, NULL, COALESCE(created_at, ?)
-            FROM orders
-            WHERE user_id IS NOT NULL
-        """, (datetime.now().isoformat(),))
         await db.execute("""
             CREATE TABLE IF NOT EXISTS trending_tokens (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 name TEXT NOT NULL,
                 symbol TEXT NOT NULL,
                 ca TEXT NOT NULL,
@@ -56,145 +172,160 @@ async def init_db():
                 updated_at TEXT
             )
         """)
-        await db.commit()
+        await db.execute("""
+            INSERT INTO bot_users (user_id, username, first_name, started_at)
+            SELECT DISTINCT user_id, username, NULL, COALESCE(created_at, $1)
+            FROM orders
+            WHERE user_id IS NOT NULL
+            ON CONFLICT (user_id) DO NOTHING
+        """, datetime.now().isoformat())
+
+    imported = await _import_legacy_sqlite(_pool)
+    if imported:
+        print(f"Imported {imported} legacy SQLite orders into PostgreSQL.")
+
+
+async def close_db():
+    global _pool
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
 
 
 async def register_user(user_id: int, username: str = None, first_name: str = None):
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("""
-            INSERT INTO bot_users (user_id, username, first_name, started_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET username = excluded.username,
-                first_name = excluded.first_name
-        """, (user_id, username, first_name, datetime.now().isoformat()))
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO bot_users (user_id, username, first_name, started_at)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (user_id) DO UPDATE SET
+            username = EXCLUDED.username,
+            first_name = EXCLUDED.first_name
+        """,
+        user_id, username, first_name, datetime.now().isoformat()
+    )
 
 
 async def get_bot_users() -> List[Dict]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute("SELECT * FROM bot_users") as cursor:
-            return [dict(row) for row in await cursor.fetchall()]
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT * FROM bot_users ORDER BY started_at")
+    return [dict(row) for row in rows]
 
 
 async def add_trending_token(name: str, symbol: str, ca: str, link: str = "") -> int:
-    now = datetime.now().isoformat()
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("""
-            INSERT INTO trending_tokens (name, symbol, ca, link, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (name, symbol, ca, link, now, now))
-        await db.commit()
-        return cursor.lastrowid
+    pool = await _get_pool()
+    return await pool.fetchval(
+        """
+        INSERT INTO trending_tokens (name, symbol, ca, link, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $5)
+        RETURNING id
+        """,
+        name, symbol, ca, link, datetime.now().isoformat()
+    )
 
 
 async def update_trending_token(token_id: int, name: str, symbol: str, ca: str, link: str = "") -> int:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("""
-            UPDATE trending_tokens SET name = ?, symbol = ?, ca = ?, link = ?, updated_at = ?
-            WHERE id = ?
-        """, (name, symbol, ca, link, datetime.now().isoformat(), token_id))
-        await db.commit()
-        return cursor.rowcount
+    pool = await _get_pool()
+    result = await pool.execute(
+        """
+        UPDATE trending_tokens
+        SET name = $1, symbol = $2, ca = $3, link = $4, updated_at = $5
+        WHERE id = $6
+        """,
+        name, symbol, ca, link, datetime.now().isoformat(), token_id
+    )
+    return int(result.rsplit(" ", 1)[-1])
 
 
 async def delete_trending_token(token_id: int) -> int:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("DELETE FROM trending_tokens WHERE id = ?", (token_id,))
-        await db.commit()
-        return cursor.rowcount
+    pool = await _get_pool()
+    result = await pool.execute("DELETE FROM trending_tokens WHERE id = $1", token_id)
+    return int(result.rsplit(" ", 1)[-1])
 
 
 async def get_trending_tokens() -> List[Dict]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute("SELECT * FROM trending_tokens ORDER BY id DESC") as cursor:
-            return [dict(row) for row in await cursor.fetchall()]
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT * FROM trending_tokens ORDER BY id DESC")
+    return [dict(row) for row in rows]
 
 
 async def create_order(data: dict) -> str:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("""
-            INSERT INTO orders (
-                order_id, user_id, username, package_name, price,
-                ca, token_name, token_symbol, market_cap,
-                telegram, twitter, website, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            data["order_id"],
-            data["user_id"],
-            data.get("username"),
-            data["package_name"],
-            data["price"],
-            data.get("ca"),
-            data.get("token_name"),
-            data.get("token_symbol"),
-            data.get("market_cap"),
-            data.get("telegram"),
-            data.get("twitter"),
-            data.get("website"),
-            "pending_payment",
-            datetime.now().isoformat()
-        ))
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO orders (
+            order_id, user_id, username, package_name, price, ca, token_name,
+            token_symbol, market_cap, telegram, twitter, website, status, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        """,
+        data["order_id"], data["user_id"], data.get("username"),
+        data["package_name"], data["price"], data.get("ca"),
+        data.get("token_name"), data.get("token_symbol"), data.get("market_cap"),
+        data.get("telegram"), data.get("twitter"), data.get("website"),
+        "pending_payment", datetime.now().isoformat()
+    )
     return data["order_id"]
 
 
 async def update_order_status(order_id: str, status: str, tx_hash: str = None):
-    async with aiosqlite.connect(DB_PATH) as db:
-        if status == "paid":
-            await db.execute("""
-                UPDATE orders SET status = ?, tx_hash = ?, paid_at = ? WHERE order_id = ?
-            """, (status, tx_hash, datetime.now().isoformat(), order_id))
-        elif status == "completed":
-            await db.execute("""
-                UPDATE orders SET status = ?, completed_at = ? WHERE order_id = ?
-            """, (status, datetime.now().isoformat(), order_id))
-        else:
-            await db.execute("""
-                UPDATE orders SET status = ? WHERE order_id = ?
-            """, (status, order_id))
-        await db.commit()
+    pool = await _get_pool()
+    if status == "paid":
+        await pool.execute(
+            """
+            UPDATE orders SET status = $1, tx_hash = $2, paid_at = $3
+            WHERE order_id = $4
+            """,
+            status, tx_hash, datetime.now().isoformat(), order_id
+        )
+    elif status == "completed":
+        await pool.execute(
+            "UPDATE orders SET status = $1, completed_at = $2 WHERE order_id = $3",
+            status, datetime.now().isoformat(), order_id
+        )
+    else:
+        await pool.execute("UPDATE orders SET status = $1 WHERE order_id = $2", status, order_id)
 
 
 async def get_order(order_id: str) -> Optional[Dict]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)) as cursor:
-            row = await cursor.fetchone()
-            return dict(row) if row else None
+    pool = await _get_pool()
+    row = await pool.fetchrow("SELECT * FROM orders WHERE order_id = $1", order_id)
+    return dict(row) if row else None
 
 
 async def get_user_orders(user_id: int) -> List[Dict]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute(
-            "SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 20", (user_id,)
-        ) as cursor:
-            rows = await cursor.fetchall()
-            return [dict(row) for row in rows]
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        "SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20",
+        user_id
+    )
+    return [dict(row) for row in rows]
 
 
 async def get_orders_by_status(status: str) -> List[Dict]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute(
-            "SELECT * FROM orders WHERE status = ? ORDER BY created_at DESC LIMIT 30", (status,)
-        ) as cursor:
-            rows = await cursor.fetchall()
-            return [dict(row) for row in rows]
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        "SELECT * FROM orders WHERE status = $1 ORDER BY created_at DESC LIMIT 30",
+        status
+    )
+    return [dict(row) for row in rows]
 
 
 async def get_stats() -> Dict:
-    async with aiosqlite.connect(DB_PATH) as db:
-        stats = {}
-        for status in ["pending_payment", "paid", "in_progress", "completed", "cancelled"]:
-            async with db.execute("SELECT COUNT(*) FROM orders WHERE status = ?", (status,)) as cursor:
-                count = (await cursor.fetchone())[0]
-                stats[status] = count
-
-        async with db.execute("SELECT SUM(price) FROM orders WHERE status IN ('paid', 'in_progress', 'completed')") as cursor:
-            total = (await cursor.fetchone())[0] or 0
-            stats["total_revenue"] = total
-
-        return stats
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        "SELECT status, COUNT(*) AS count FROM orders GROUP BY status"
+    )
+    stats = {
+        "pending_payment": 0, "paid": 0, "in_progress": 0,
+        "completed": 0, "cancelled": 0, "total_revenue": 0
+    }
+    for row in rows:
+        stats[row["status"]] = row["count"]
+    stats["total_revenue"] = await pool.fetchval(
+        """
+        SELECT COALESCE(SUM(price), 0)
+        FROM orders
+        WHERE status IN ('paid', 'in_progress', 'completed')
+        """
+    )
+    return stats
