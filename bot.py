@@ -1,10 +1,11 @@
 import asyncio
 import logging
+import os
 from datetime import datetime
 import aiohttp
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message, FSInputFile
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -19,6 +20,12 @@ logger = logging.getLogger(__name__)
 bot = Bot(token=BOT_TOKEN)
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
+
+# Banner paths
+ASSETS_DIR = "assets"
+BANNER_CALLOUTS = os.path.join(ASSETS_DIR, "callouts.jpg")
+BANNER_TRENDING = os.path.join(ASSETS_DIR, "trending.jpg")
+BANNER_MOVERS = os.path.join(ASSETS_DIR, "movers.jpg")
 
 
 class OrderStates(StatesGroup):
@@ -206,6 +213,15 @@ async def scan_token(ca: str) -> dict:
         return {"success": False}
 
 
+async def send_banner_and_text(message: Message, banner_path: str, text: str, reply_markup):
+    """Send banner image + text if the image exists, otherwise just text."""
+    if os.path.exists(banner_path):
+        photo = FSInputFile(banner_path)
+        await message.answer_photo(photo=photo, caption=text, reply_markup=reply_markup, parse_mode="HTML")
+    else:
+        await message.answer(text, reply_markup=reply_markup, parse_mode="HTML")
+
+
 # -------------------- User Handlers --------------------
 
 WELCOME_TEXT = """🚀 <b>Welcome to Pumpfun Boost</b>
@@ -241,41 +257,45 @@ async def cmd_start(message: Message, state: FSMContext):
 @dp.callback_query(F.data == "back_main")
 async def back_to_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await callback.message.edit_text(WELCOME_TEXT, reply_markup=main_menu_kb(), parse_mode="HTML")
+    await callback.message.delete()
+    await callback.message.answer(WELCOME_TEXT, reply_markup=main_menu_kb(), parse_mode="HTML")
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_callouts")
 async def show_callouts(callback: CallbackQuery):
-    await callback.message.edit_text(
+    text = (
         "📢 <b>Pump.fun Callouts</b>\n\n"
         "We will push your token into the Callouts section so more users discover it.\n\n"
-        "Choose how many callouts you want:",
-        reply_markup=callouts_kb(), parse_mode="HTML"
+        "Choose how many callouts you want:"
     )
+    await callback.message.delete()
+    await send_banner_and_text(callback.message, BANNER_CALLOUTS, text, callouts_kb())
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_trending")
 async def show_trending(callback: CallbackQuery):
-    await callback.message.edit_text(
+    text = (
         "📈 <b>Pump.fun Trending</b>\n\n"
         "Get your token ranked on the official Trending board.\n"
         "Higher position + longer duration = much more exposure.\n\n"
-        "Select your package:",
-        reply_markup=trending_kb(), parse_mode="HTML"
+        "Select your package:"
     )
+    await callback.message.delete()
+    await send_banner_and_text(callback.message, BANNER_TRENDING, text, trending_kb())
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_movers")
 async def show_movers(callback: CallbackQuery):
-    await callback.message.edit_text(
+    text = (
         "🔥 <b>Pump.fun Movers</b>\n\n"
         "Get listed on the Movers board and attract short-term traders looking for momentum.\n\n"
-        "Price: <b>3 SOL</b>",
-        reply_markup=movers_kb(), parse_mode="HTML"
+        "Price: <b>3 SOL</b>"
     )
+    await callback.message.delete()
+    await send_banner_and_text(callback.message, BANNER_MOVERS, text, movers_kb())
     await callback.answer()
 
 
@@ -293,7 +313,7 @@ async def select_package(callback: CallbackQuery, state: FSMContext):
         order_id=order_id
     )
 
-    await callback.message.edit_text(
+    await callback.message.answer(
         f"✅ Selected: <b>{package['name']}</b>\nPrice: <b>{package['price']} SOL</b>\n\n"
         f"Paste the <b>Contract Address (CA)</b> of your token:",
         parse_mode="HTML"
