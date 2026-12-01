@@ -22,6 +22,8 @@ from payment import verify_solana_payment
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+DISCLAIMER = "⚠️ <b>Disclaimer:</b> For informational purposes only — not financial advice. Crypto assets are highly volatile and you may lose your entire investment. Always DYOR. No returns are guaranteed."
+
 bot = Bot(token=BOT_TOKEN)
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
@@ -805,7 +807,7 @@ async def cmd_trendingpost(message: Message, state: FSMContext):
         f"📄 <b>CA:</b> <code>{escape(ca)}</code>\n"
         f"🚀 <a href=\"{pump_url}\">Buy on Pump.fun</a>  |  "
         f"📈 <a href=\"{chart_url}\">View Chart</a>\n"
-        "⚠️ DYOR. Trending visibility is not investment advice."
+        {DISCLAIMER}
     )
 
     image_url = token.get("image_url")
@@ -943,6 +945,7 @@ async def cmd_trendingadd(message: Message):
         f"<b>{escape(name)} (${escape(symbol)})</b>\n"
         f"CA: <code>{escape(ca)}</code>"
         + (f'\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
+        + f"\n\n{DISCLAIMER}"
     )
     await message.answer(f"✅ Added token #{token_id}. Notification sent to {sent} users.")
 
@@ -967,6 +970,7 @@ async def cmd_trendingedit(message: Message):
         f"<b>{escape(name)} (${escape(symbol)})</b>\n"
         f"CA: <code>{escape(ca)}</code>"
         + (f'\n<a href="{escape(link, quote=True)}">View token</a>' if link else "")
+        + f"\n\n{DISCLAIMER}"
     )
     await message.answer(f"✅ Updated token #{token_id}. Notification sent to {sent} users.")
 
@@ -1023,7 +1027,8 @@ async def monitor_trending_coins():
                             f"{format_number(baseline)} → {format_number(current)}\n\n"
                             f"📄 CA: <code>{escape(coin['ca'])}</code>\n"
                             "📊 <a href=\"https://dexscreener.com/solana/"
-                            + escape(coin["ca"]) + "\">View Chart</a>"
+                            + escape(coin["ca"]) + "\">View Chart</a>\n\n"
+                            + DISCLAIMER
                         )
                         await notify_all_users(message, photo_url=coin["image_url"])
                         await mark_coin_milestone(coin["ca"], multiple, current)
