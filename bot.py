@@ -807,7 +807,7 @@ async def cmd_trendingpost(message: Message, state: FSMContext):
         f"📄 <b>CA:</b> <code>{escape(ca)}</code>\n"
         f"🚀 <a href=\"{pump_url}\">Buy on Pump.fun</a>  |  "
         f"📈 <a href=\"{chart_url}\">View Chart</a>\n"
-        {DISCLAIMER}
+        f"{DISCLAIMER}"
     )
 
     image_url = token.get("image_url")
